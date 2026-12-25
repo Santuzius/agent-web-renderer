@@ -18,6 +18,9 @@ def main():
     if sys.argv[1:2] == ["mcp"]:
         from .mcp_server import serve
         asyncio.run(serve())
+    elif sys.argv[1:2] == ["compare"]:
+        from .compare import main as compare_main
+        compare_main(sys.argv[2:])
     else:
         from .cli import main as cli_main
         cli_main()

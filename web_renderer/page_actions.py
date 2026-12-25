@@ -9,6 +9,13 @@ CONSENT_RE = r"^\s*(alle )?(akzeptieren|annehmen|zustimmen|alle zulassen|alle co
 IFRAME_SKIP_RE = re.compile(r"youtube|vimeo|google|maps|recaptcha|hcaptcha|challenges\.cloudflare|turnstile|cookie|consent|facebook|twitter|instagram|doubleclick|matomo|analytics", re.I)
 
 
+async def skip_media(context):
+    """Load no images, fonts and media in the session."""
+    async def answer(route):
+        await (route.abort() if route.request.resource_type in ("image", "media", "font") else route.continue_())
+    await context.route("**/*", answer)
+
+
 async def settle(page, ms):
     try:
         await page.wait_for_load_state("networkidle", timeout=ms)

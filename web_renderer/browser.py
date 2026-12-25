@@ -26,9 +26,22 @@ SETTINGS = CONFIG / "settings.json"
 STORE = "https://chromewebstore.google.com/detail/"
 UPDATE_URL = "https://clients2.google.com/service/update2/crx"
 
-EXTENSIONS = {
-    "bjfgambnhccakkhmkepdoekmckoijdlc": "Browser MCP",
-}
+
+@dataclass(frozen=True)
+class Extension:
+    """An extension of the agent profile. `key` is its name in the settings and on the command line, `store_id` its ID in the Chrome Web Store."""
+    key: str
+    name: str
+    store_id: str
+    purpose: str
+
+
+# All of them are installed unless the user turns one off.
+EXTENSIONS = [
+    Extension("browser-mcp", "Browser MCP", "bjfgambnhccakkhmkepdoekmckoijdlc", "lets agents click and type in this browser"),
+    Extension("consent-o-matic", "Consent-O-Matic", "mdjildafknihdffpkfmmpnpoiajfjnjd", "answers cookie banners"),
+    Extension("fingerprint-spoofer", "Fingerprint Spoofer", "facgnnelgcipeopfbjcajpaibhhdjgcp", "makes it harder to recognise this browser"),
+]
 
 
 @dataclass(frozen=True)
@@ -93,6 +106,11 @@ def port():
     return int(os.environ.get("AGENT_WEB_RENDERER_PORT") or settings().get("port") or DEFAULT_PORT)
 
 
+def reads_with_installed():
+    """Whether pages are read with an installed browser (see installed.py) instead of Playwright's Chromium."""
+    return (os.environ.get("AGENT_WEB_RENDERER_READING") or settings().get("reading")) == "installed"
+
+
 def chosen_browser():
     """The browser from the settings, else the first installed one."""
     key = settings().get("browser")
@@ -128,20 +146,30 @@ def extensions_by_file(browser):
     return browser.linux_extensions if sys.platform.startswith("linux") else sys.platform == "darwin"
 
 
+def wanted_extensions():
+    """The extensions the user has not turned off."""
+    off = settings().get("extensions_off", [])
+    return [extension for extension in EXTENSIONS if extension.key not in off]
+
+
 def prepare_profile(browser):
-    """Create the profile folder if needed and name the extensions in it. Returns the store pages the user has to open for the ones the browser does not install by itself; only for a new profile."""
+    """Create the profile folder if needed and name the wanted extensions in it. Returns the store pages of newly named ones if the browser does not install them by itself, so that the user can add them there.
+
+    The files are written for every browser: where they are not read, they record which store pages have been shown, so that an extension the user did not add is not offered at every start."""
     folder = profile(browser)
-    new = not (folder / "First Run").exists()
-    folder.mkdir(parents=True, exist_ok=True)
+    named = folder / "External Extensions"
+    named.mkdir(parents=True, exist_ok=True)
     (folder / "First Run").touch()
-    if not extensions_by_file(browser):
-        return [STORE + key for key in EXTENSIONS] if new else []
-    for key in EXTENSIONS:
-        entry = folder / "External Extensions" / f"{key}.json"
-        if not entry.exists():
-            entry.parent.mkdir(exist_ok=True)
+    wanted = wanted_extensions()
+    added = []
+    for extension in EXTENSIONS:
+        entry = named / f"{extension.store_id}.json"
+        if extension not in wanted:
+            entry.unlink(missing_ok=True)
+        elif not entry.exists():
             entry.write_text(json.dumps({"external_update_url": UPDATE_URL}), encoding="utf-8")
-    return []
+            added.append(extension)
+    return [] if extensions_by_file(browser) else [STORE + extension.store_id for extension in added]
 
 
 @contextlib.contextmanager
@@ -191,23 +219,42 @@ def start():
 
 
 def menu_entry():
-    """Path of the entry in the application menu (Linux)."""
+    """Path of the entry in the application menu (Linux) or start menu (Windows)."""
+    if sys.platform == "win32":
+        return Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Agent browser.lnk"
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "applications" / f"{NAME}.desktop"
 
 
 def add_menu_entry():
-    if not sys.platform.startswith("linux"):
-        raise NoBrowser("the entry in the application menu is only available on Linux so far")
+    if sys.platform == "darwin":
+        raise NoBrowser("the entry in the application menu is not available on macOS")
     # The absolute path, since the menu may have another PATH.
     command = shutil.which(NAME)
     if command is None:
         raise NoBrowser(f"{NAME} is not in PATH; install it first (see the README)")
-    icon = Path(__file__).with_name("robot-badge.svg")
     entry = menu_entry()
     entry.parent.mkdir(parents=True, exist_ok=True)
-    # Copied, because the package's own folder changes with every update.
+    if sys.platform == "win32":
+        write_shortcut(entry, command, program(chosen_browser()))
+    else:
+        write_desktop_file(entry, command)
+    return entry
+
+
+def write_shortcut(entry, command, icon):
+    """A Windows shortcut that runs `COMMAND browser` with a minimised console window and the browser's own icon."""
+    # Windows has no program of its own for this besides its scripting object. The values come as environment variables, so that no path has to be quoted.
+    script = "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:ENTRY); $s.TargetPath = $env:TARGET; $s.Arguments = 'browser'; $s.IconLocation = $env:ICON + ',0'; $s.WindowStyle = 7; $s.Description = 'Browser profile used by AI agents'; $s.Save()"
+    env = {**os.environ, "ENTRY": str(entry), "TARGET": command, "ICON": icon}
+    result = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    if result.returncode or not entry.exists():
+        raise NoBrowser(f"could not write {entry}: {result.stderr.strip()}")
+
+
+def write_desktop_file(entry, command):
+    # The icon is copied, because the package's own folder changes with every update.
     CONFIG.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(icon, CONFIG / "icon.svg")
+    shutil.copyfile(Path(__file__).with_name("robot-badge.svg"), CONFIG / "icon.svg")
     entry.write_text(f"""[Desktop Entry]
 Type=Application
 Name=Agent browser
@@ -217,7 +264,6 @@ Icon={CONFIG / "icon.svg"}
 StartupWMClass={NAME}
 Categories=Network;WebBrowser;
 """, encoding="utf-8")
-    return entry
 
 
 def choose(key):
@@ -225,6 +271,18 @@ def choose(key):
     if key not in [browser.key for browser in installed_browsers()]:
         raise NoBrowser(f"{key} is not installed; `{NAME} browser list` shows the installed browsers")
     save_setting("browser", key)
+
+
+def switch_extension(key, on):
+    """Turn an extension of the agent profile on or off, from the browser's next start."""
+    off = {name for name in settings().get("extensions_off", []) if name != key}
+    save_setting("extensions_off", sorted(off if on else off | {key}))
+
+
+def extension_list():
+    """The extensions as text, those turned on marked with an asterisk."""
+    wanted = wanted_extensions()
+    return "\n".join(f"{'*' if extension in wanted else ' '} {extension.key:<20} {extension.purpose}" for extension in EXTENSIONS)
 
 
 def browser_list():
@@ -255,7 +313,12 @@ def main(arguments):
     use.add_argument("name", choices=[browser.key for browser in BROWSERS])
     run = actions.add_parser("exec", help="start the agent browser if needed, then run COMMAND, e.g. the Browser MCP server")
     run.add_argument("command", nargs=argparse.REMAINDER, metavar="COMMAND")
-    menu = actions.add_parser("menu", help="add the agent browser to the application menu, or remove it (Linux)")
+    extensions = actions.add_parser("extensions", help="show the extensions of the agent profile, * marks those turned on; `extensions off NAME` turns one off from the next start")
+    extensions.add_argument("change", nargs="?", choices=["on", "off"])
+    extensions.add_argument("name", nargs="?", choices=[extension.key for extension in EXTENSIONS])
+    reading = actions.add_parser("reading", help="choose what reads pages invisibly: `playwright` (its own Chromium, the default) or `installed` (Chrome, Edge, Brave or Chromium)")
+    reading.add_argument("way", nargs="?", choices=["playwright", "installed"])
+    menu = actions.add_parser("menu", help="add the agent browser to the application menu, or remove it (Linux, Windows)")
     menu.add_argument("change", choices=["add", "remove"])
     args = parser.parse_args(arguments)
 
@@ -265,6 +328,16 @@ def main(arguments):
         elif args.action == "use":
             choose(args.name)
             print(browser_list())
+        elif args.action == "extensions":
+            if args.change:
+                if not args.name:
+                    extensions.error("give the name of an extension")
+                switch_extension(args.name, args.change == "on")
+            print(extension_list())
+        elif args.action == "reading":
+            if args.way:
+                save_setting("reading", args.way)
+            print("installed" if reads_with_installed() else "playwright")
         elif args.action == "menu" and args.change == "add":
             print(add_menu_entry())
         elif args.action == "menu":

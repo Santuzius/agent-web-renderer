@@ -3,7 +3,9 @@
 import asyncio
 import re
 
-from . import agent_tab, pacing
+from . import agent_tab, installed, pacing
+from .browser import NoBrowser, reads_with_installed
+from .environment import ensure_chromium, wait_for_chromium
 from .headless import render_headless
 from .markdown import clean_markdown, filter_lines, parts
 from .options import normalise
@@ -64,9 +66,13 @@ def finish(title, final_url, body, modes, links, rows, o, notes, link_keys=None)
 class Renderer:
     """One Chromium for the whole process, started on first use and restarted if it dies, with at most `concurrency` renders at once. Each render gets a fresh context, so cookies and consent clicks never leak between calls."""
 
-    def __init__(self, concurrency=4, link_keys=None):
+    def __init__(self, concurrency=4, link_keys=None, installed_browser=None):
+        """installed_browser: read with an installed browser instead of Playwright's Chromium; None takes the user's setting."""
+        self.installed_browser = reads_with_installed() if installed_browser is None else installed_browser
         self.link_keys = link_keys
         self.pw = self.browser = None
+        # Why an installed browser was wanted but not used, for the notes of each page.
+        self.fallback = None
         self.lock = asyncio.Lock()
         self.sem = asyncio.Semaphore(concurrency)
 
@@ -74,17 +80,39 @@ class Renderer:
         async with self.lock:
             if self.browser is None or not self.browser.is_connected():
                 from playwright.async_api import async_playwright
-                from .environment import wait_for_chromium
-                await asyncio.to_thread(wait_for_chromium)
                 if self.pw is None:
                     self.pw = await async_playwright().start()
-                self.browser = await self.pw.chromium.launch(args=["--disable-gpu", "--disable-dev-shm-usage"])
+                if self.installed_browser:
+                    try:
+                        self.browser = await installed.launch(self.pw)
+                        return self.browser
+                    except NoBrowser as error:
+                        self.installed_browser = False
+                        self.fallback = f"no installed browser could be used ({error}); read with Playwright's Chromium"
+                        await asyncio.to_thread(ensure_chromium)
+                await asyncio.to_thread(wait_for_chromium)
+                self.browser = await self.pw.chromium.launch(args=installed.ARGUMENTS)
             return self.browser
 
     async def render(self, url, **opts):
         # First the queue, then the place among the renders: pages of other sites do not wait behind it.
         async with pacing.turn(url), self.sem:
-            return await render(await self.get(), url, self.link_keys, **opts)
+            chromium = await self.get()
+            try:
+                result = await render(chromium, url, self.link_keys, **opts)
+            except Exception:
+                if not installed.crashed(chromium):
+                    raise
+                # From now on Playwright's Chromium, and this page once more.
+                async with self.lock:
+                    if self.browser is chromium:
+                        self.browser, self.installed_browser = None, False
+                        self.fallback = "the installed browser crashed; read with Playwright's Chromium"
+                        await asyncio.to_thread(ensure_chromium)
+                result = await render(await self.get(), url, self.link_keys, **opts)
+        if self.fallback:
+            result["notes"].append(self.fallback)
+        return result
 
     async def close(self):
         if self.browser:

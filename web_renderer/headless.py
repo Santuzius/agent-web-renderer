@@ -5,7 +5,8 @@ import re
 
 from . import own_markdown, pacing
 from .extraction import extract_frame, text_weight
-from .page_actions import accept_consent, click_matching, click_rows, content_frames, fill_form, find_next, follow, inline_iframes, scroll, settle
+from .installed import private_page
+from .page_actions import accept_consent, click_matching, click_rows, content_frames, fill_form, find_next, follow, inline_iframes, scroll, settle, skip_media
 
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0 Safari/537.36"
 
@@ -29,50 +30,45 @@ async def render_headless(chromium, url, o, notes, links, rows):
     """Load and extract url in the headless Chromium. Returns (title, final_url, body, modes, HTTP status)."""
     sections, status, markdown = [], 0, None
     # ignore_https_errors: many municipal and utility sites serve broken certificate chains, and we only read public pages.
-    ctx = await chromium.new_context(locale="de-DE", viewport={"width": 1366, "height": 2000}, user_agent=UA, accept_downloads=False, ignore_https_errors=True)
-    try:
-        if not o["load_media"]:
-            async def skip_media(r):
-                await (r.abort() if r.request.resource_type in ("image", "media", "font") else r.continue_())
-            await ctx.route("**/*", skip_media)
-        page = await ctx.new_page()
-        if re.search(r"\.pdf($|\?)", url, re.I):
-            body, title, final_url, modes = await read_pdf(ctx, url, notes), url.rsplit("/", 1)[-1], url, ["pdf"]
-        else:
-            if own_markdown.wanted(url, o):
-                markdown = asyncio.create_task(own_markdown.fetch(ctx, url))
-            try:
-                resp = await page.goto(url, wait_until="domcontentloaded", timeout=o["timeout"])
-            except Exception as e:
-                msg = str(e).splitlines()[0]
-                if "Download is starting" in msg:
-                    body, title, final_url, modes = await read_pdf(ctx, url, notes), url.rsplit("/", 1)[-1], url, ["pdf"]
-                    resp = None
-                else:
-                    raise RenderError(f"could not load {url}: {msg}") from None
+    async with private_page(chromium, UA, None if o["load_media"] else skip_media, locale="de-DE", viewport={"width": 1366, "height": 2000}, accept_downloads=False, ignore_https_errors=True) as page:
+        ctx = page.context
+        try:
+            if re.search(r"\.pdf($|\?)", url, re.I):
+                body, title, final_url, modes = await read_pdf(ctx, url, notes), url.rsplit("/", 1)[-1], url, ["pdf"]
             else:
-                if resp is not None and (resp.headers.get("content-type") or "").startswith("application/pdf"):
-                    body, title, final_url, modes = await read_pdf(ctx, url, notes), url.rsplit("/", 1)[-1], url, ["pdf"]
+                if own_markdown.wanted(url, o):
+                    markdown = asyncio.create_task(own_markdown.fetch(ctx, url))
+                try:
+                    resp = await page.goto(url, wait_until="domcontentloaded", timeout=o["timeout"])
+                except Exception as e:
+                    msg = str(e).splitlines()[0]
+                    if "Download is starting" in msg:
+                        body, title, final_url, modes = await read_pdf(ctx, url, notes), url.rsplit("/", 1)[-1], url, ["pdf"]
+                        resp = None
+                    else:
+                        raise RenderError(f"could not load {url}: {msg}") from None
                 else:
-                    status = resp.status if resp is not None else 0
-                    pacing.check_ban(page.url, status)
-                    if resp is not None and resp.status in (404, 410):
-                        raise RenderError(f"{url} answered HTTP {resp.status} (page does not exist)")
-                    if resp is not None and resp.status >= 400:
-                        # guidecom, coveto and Wiesbaden answer 401 and still serve the page; bot walls answer 403 with a block page. Extract either way and let the reader judge.
-                        notes.append(f"HTTP {resp.status}: extracted anyway; this may be a login, error or bot-protection page")
-                    title, final_url, body, modes = await interact_and_extract(page, o, notes, sections, links, rows, markdown)
-        if sections:
-            nframes = sum(s.startswith("## iframe") for s in sections)
-            if len(sections) > nframes:
-                notes.append(f"pages: read {len(sections) - nframes} further page(s), each as a section '## Seite N'")
-            if nframes:
-                notes.append(f"read {nframes} iframe(s) as separate pages; each follows the main page as a section '## iframe N: URL'")
-            body = "\n\n---\n\n".join([body, *sections])
-    finally:
-        if markdown:
-            markdown.cancel()
-        await ctx.close()
+                    if resp is not None and (resp.headers.get("content-type") or "").startswith("application/pdf"):
+                        body, title, final_url, modes = await read_pdf(ctx, url, notes), url.rsplit("/", 1)[-1], url, ["pdf"]
+                    else:
+                        status = resp.status if resp is not None else 0
+                        pacing.check_ban(page.url, status)
+                        if resp is not None and resp.status in (404, 410):
+                            raise RenderError(f"{url} answered HTTP {resp.status} (page does not exist)")
+                        if resp is not None and resp.status >= 400:
+                            # guidecom, coveto and Wiesbaden answer 401 and still serve the page; bot walls answer 403 with a block page. Extract either way and let the reader judge.
+                            notes.append(f"HTTP {resp.status}: extracted anyway; this may be a login, error or bot-protection page")
+                        title, final_url, body, modes = await interact_and_extract(page, o, notes, sections, links, rows, markdown)
+            if sections:
+                nframes = sum(s.startswith("## iframe") for s in sections)
+                if len(sections) > nframes:
+                    notes.append(f"pages: read {len(sections) - nframes} further page(s), each as a section '## Seite N'")
+                if nframes:
+                    notes.append(f"read {nframes} iframe(s) as separate pages; each follows the main page as a section '## iframe N: URL'")
+                body = "\n\n---\n\n".join([body, *sections])
+        finally:
+            if markdown:
+                markdown.cancel()
     return title, final_url, body, modes, status
 
 

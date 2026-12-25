@@ -16,6 +16,18 @@ agent-web-renderer https://example.com
 
 The first start downloads Playwright's Chromium (about 200 MB, to Playwright's default cache) in the background; progress goes to stderr, and the first page waits until it is done.
 
+### Reading with an installed browser
+
+Instead of downloading Chromium, pages can be read with Chrome, Edge, Brave or Chromium if one of them is installed: invisible, with a throwaway profile and without your sign-ins. This is new and off by default.
+
+| Command | Effect |
+|---|---|
+| `agent-web-renderer browser reading installed` | read with an installed browser; Chromium is only downloaded if none starts |
+| `agent-web-renderer browser reading playwright` | back to Playwright's Chromium |
+| `agent-web-renderer compare` | read 17 test pages both ways and compare the texts; `compare URL…` takes your own pages |
+
+Vivaldi can be the agent browser, but is not used here: it leaves out parts of long lists and crashes with several pages at once.
+
 ## Agent browser
 
 | Command | Effect |
@@ -24,9 +36,10 @@ The first start downloads Playwright's Chromium (about 200 MB, to Playwright's d
 | `agent-web-renderer browser list` | show the installed browsers; `*` marks the one in use |
 | `agent-web-renderer browser use edge` | choose the browser: `vivaldi`, `chrome`, `edge`, `brave` or `chromium`; without a choice the first of the list is taken |
 | `agent-web-renderer browser exec CMD` | start it if needed, then run CMD, e.g. the Browser MCP server |
-| `agent-web-renderer browser menu add` | add it to the application menu (Linux); `menu remove` takes it out again |
+| `agent-web-renderer browser extensions` | show the extensions of its profile; `extensions off consent-o-matic` turns one off from the next start, `extensions on` turns it on again |
+| `agent-web-renderer browser menu add` | add it to the application menu (Linux) or start menu (Windows); `menu remove` takes it out again |
 
-- **Browser MCP:** Vivaldi, Brave and Chromium on Linux, and all browsers on macOS, install [the extension](https://chromewebstore.google.com/detail/bjfgambnhccakkhmkepdoekmckoijdlc) by themselves. In the others, its store page opens at the first start: click "Add" once.
+- **Extensions:** [Browser MCP](https://chromewebstore.google.com/detail/bjfgambnhccakkhmkepdoekmckoijdlc) lets agents click and type, [Consent-O-Matic](https://chromewebstore.google.com/detail/mdjildafknihdffpkfmmpnpoiajfjnjd) answers cookie banners, and [Fingerprint Spoofer](https://chromewebstore.google.com/detail/facgnnelgcipeopfbjcajpaibhhdjgcp) makes it harder to recognise the browser. Vivaldi, Brave and Chromium on Linux, and all browsers on macOS, install them by themselves. In the others, their store pages open at the first start: click "Add" on each you want.
 - **Sign-ins:** Sign in to a site in this browser if agents should read it with your account. Sign-ins, extension settings and the pairing stay in the profile, separate from your own browser. The DevTools port only listens on 127.0.0.1, but any local program can drive the agent browser and use its sign-ins.
 - **Window:** It has the class `agent-web-renderer`, so a window manager can tell it from your own browser, e.g. to start it minimized.
 - **Without a Chromium-based browser,** pages behind a bot check (Cloudflare) come back as the check page with a note saying so: the agent then tells you to open the page in your own browser.

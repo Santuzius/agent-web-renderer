@@ -20,7 +20,8 @@ import urllib.parse
 from . import agent_tab, ats, pacing
 from .browser import start
 from .folders import CACHE
-from .page_actions import settle
+from .installed import private_page
+from .page_actions import settle, skip_media
 
 BASE = "https://geizhals.de/"
 AREAS = {1: "Hardware", 2: "Software", 3: "Games", 4: "Video, Foto & TV", 5: "Telefon", 6: "Audio & HiFi", 7: "Filme", 8: "Haushalt", 9: "Sport & Freizeit", 10: "Drogerie", 11: "Auto & Motorrad", 12: "Spielzeug & Modellbau", 13: "Baumarkt & Garten", 14: "Büro & Schule"}
@@ -205,12 +206,7 @@ async def evaluate(chromium, url, js, arg, wait=8000, browser="auto"):
     """Open url, run the async JavaScript function js(arg) in it and return (value, final URL, notes). Headless first; on a Cloudflare check page (or with browser='agent') in the agent browser."""
     notes = []
     if browser != "agent":
-        ctx = await chromium.new_context(locale="de-DE", viewport={"width": 1566, "height": 1400}, user_agent=UA)
-        try:
-            async def skip_media(r):
-                await (r.abort() if r.request.resource_type in ("image", "media", "font") else r.continue_())
-            await ctx.route("**/*", skip_media)
-            page = await ctx.new_page()
+        async with private_page(chromium, UA, skip_media, locale="de-DE", viewport={"width": 1566, "height": 1400}) as page:
             response = await page.goto(url, wait_until="domcontentloaded", timeout=45000)
             pacing.check_ban(url, response.status if response else 0)
             await settle(page, wait)
@@ -218,8 +214,6 @@ async def evaluate(chromium, url, js, arg, wait=8000, browser="auto"):
                 return await page.evaluate(js, arg), page.url, notes
             notes.append("headless Chromium got Cloudflare's check; read in the agent browser instead")
             await pacing.pause(url)
-        finally:
-            await ctx.close()
     async with agent_tab.websockets.connect(await asyncio.to_thread(start), max_size=None, open_timeout=15) as ws:
         tab = agent_tab.Tab(ws)
         try:

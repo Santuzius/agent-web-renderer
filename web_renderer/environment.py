@@ -6,6 +6,9 @@ import subprocess
 import sys
 import threading
 
+from .browser import reads_with_installed
+from .installed import reading_browsers
+
 NIX_ENV = 'let p = import (builtins.getFlake "nixpkgs") {}; in [ (p.python3.withPackages (ps: [ ps.playwright ps.pypdf ps.websockets ])) p.playwright-driver.browsers ]'
 
 
@@ -16,6 +19,9 @@ def ensure_playwright():
         if os.environ.get("PLAYWRIGHT_BROWSERS_PATH"):
             return
         if not shutil.which("nix"):
+            if reads_with_installed() and reading_browsers() and sys.argv[1:2] != ["compare"]:
+                # Playwright's Chromium is only downloaded if none of them starts (Renderer.get).
+                return
             if sys.argv[1:2] == ["mcp"]:
                 # The client gives up if the server does not answer within about 30 s, and the download takes longer: answer at once and let the first render wait.
                 start_chromium_download()
