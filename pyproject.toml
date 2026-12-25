@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "web-renderer"
-version = "1.0.0"
+version = "0.1.0"
 description = "Read web pages that plain fetchers cannot, as Markdown; command line and MCP server"
 readme = "README.md"
 license = { text = "MIT" }

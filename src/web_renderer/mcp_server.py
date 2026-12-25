@@ -307,7 +307,7 @@ async def handle(msg):
         return None
     ok = lambda result: {"jsonrpc": "2.0", "id": mid, "result": result}
     if method == "initialize":
-        return ok({"protocolVersion": (msg.get("params") or {}).get("protocolVersion") or PROTOCOL_VERSION, "capabilities": {"tools": {"listChanged": False}}, "serverInfo": {"name": "web-renderer", "version": "1.0.0"}})
+        return ok({"protocolVersion": (msg.get("params") or {}).get("protocolVersion") or PROTOCOL_VERSION, "capabilities": {"tools": {"listChanged": False}}, "serverInfo": {"name": "web-renderer", "version": "0.1.0"}})
     if method == "tools/list":
         return ok({"tools": TOOLS})
     if method == "tools/call":
