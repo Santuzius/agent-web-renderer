@@ -16,4 +16,4 @@ dependencies = ["playwright", "pypdf", "websockets"]
 web-renderer = "web_renderer.__main__:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/web_renderer"]
+packages = ["web_renderer"]

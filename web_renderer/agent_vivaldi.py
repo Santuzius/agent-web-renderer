@@ -45,7 +45,7 @@ def ws_url():
         return version()
     except OSError:
         launcher = os.environ.get("AGENT_BROWSER") or shutil.which("agent-browser")
-        script = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "agent-browser.sh")
+        script = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "agent-browser.sh")
         if not launcher and (sys.platform != "linux" or not os.path.exists(script)):
             raise RuntimeError(f"no agent browser on this system (agent-browser runs on Linux only, and nothing listens on DevTools port {PORT})")
         launcher = [launcher] if launcher else ["bash", script]

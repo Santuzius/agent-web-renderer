@@ -48,22 +48,22 @@ claude mcp add --scope user web-renderer -- web-renderer mcp
 |---|---|
 | `pyproject.toml` | Python package |
 | `agent-browser.sh` | `agent-browser` |
-| `src/web_renderer/__main__.py` | entry point: `mcp` starts the MCP server, anything else the command line |
-| `src/web_renderer/cli.py`, `mcp_server.py` | the two front ends: command-line options; MCP protocol and tool schemas |
-| `src/web_renderer/render.py` | one URL end to end: headless first, agent Vivaldi after a bot check, then cleaning and parts |
-| `src/web_renderer/headless.py` | loading a page in headless Chromium, PDFs, pagination, iframes |
-| `src/web_renderer/agent_vivaldi.py` | the same in the agent Vivaldi over DevTools |
-| `src/web_renderer/own_markdown.py` | the Markdown version a site offers of its own page, and whether it is complete |
-| `src/web_renderer/pacing.py` | queue for sensitive sites, shared by all processes |
-| `src/web_renderer/page_actions.py` | clicking, forms, consent banners, scrolling |
-| `src/web_renderer/extraction.py` | Defuddle, Readability, whole page, and the choice between them |
-| `src/web_renderer/markdown.py` | link tidying, grep, parts, output format |
-| `src/web_renderer/options.py`, `environment.py` | option defaults; Playwright's Chromium, and nixpkgs' Python when run from the checkout |
-| `src/web_renderer/ats.py` | ATS adapters |
-| `src/web_renderer/geizhals.py` | Geizhals category tree, product lists and product pages as structured data |
+| `web_renderer/__main__.py` | entry point: `mcp` starts the MCP server, anything else the command line |
+| `web_renderer/cli.py`, `mcp_server.py` | the two front ends: command-line options; MCP protocol and tool schemas |
+| `web_renderer/render.py` | one URL end to end: headless first, agent Vivaldi after a bot check, then cleaning and parts |
+| `web_renderer/headless.py` | loading a page in headless Chromium, PDFs, pagination, iframes |
+| `web_renderer/agent_vivaldi.py` | the same in the agent Vivaldi over DevTools |
+| `web_renderer/own_markdown.py` | the Markdown version a site offers of its own page, and whether it is complete |
+| `web_renderer/pacing.py` | queue for sensitive sites, shared by all processes |
+| `web_renderer/page_actions.py` | clicking, forms, consent banners, scrolling |
+| `web_renderer/extraction.py` | Defuddle, Readability, whole page, and the choice between them |
+| `web_renderer/markdown.py` | link tidying, grep, parts, output format |
+| `web_renderer/options.py`, `environment.py` | option defaults; Playwright's Chromium, and nixpkgs' Python when run from the checkout |
+| `web_renderer/ats.py` | ATS adapters |
+| `web_renderer/geizhals.py` | Geizhals category tree, product lists and product pages as structured data |
 | `icon/` | icon of the agent Vivaldi |
 
-To try a change without installing it, run the package from `src/` (`python3 -m web_renderer URL`). Where Nix is installed, it builds its Python environment itself on the first run.
+To try a change without installing it, run the package from the checkout (`python3 -m web_renderer URL`). Where Nix is installed, it builds its Python environment itself on the first run.
 
 It complements plain fetchers: a static reader sees no JavaScript, and Readability-based fetchers such as fetcher-mcp drop list items and never click anything.
 
@@ -114,18 +114,18 @@ On the command line (`web-renderer --help`) the same options apply, plus `--urls
 - **PDF:** pypdf reads the text layer.
 - **Times:** Milliseconds; values below 100 are read as seconds.
 - **Output size:** Link texts are tidied, jump marks (`#offerlist`) and repeated targets become plain text, and targets over 100 characters become short keys (`[zum Angebot](L7)`). The server keeps the full addresses until it restarts: `render_page` opens a key directly, `link_urls` returns the address. On the command line, where nothing outlives the call, such targets lose their parameters (`https://geizhals.de/x.html?…`) or, if still long, their deeper path (`https://geizhals.de/redir/…`). `full_urls` keeps them whole. On a Geizhals product page with 32 offers this cut 57,000 characters to 23,000. Longer output is cut at paragraph breaks into parts; the footer says `[part 1/3 …; next: part=2]`.
-- **Bot checks:** Headless Chromium does not pass Cloudflare (Geizhals answered "Nur einen Moment…" every time on 2026-11-13). With `browser: "auto"` (default) the renderer then reads the page again in the agent Vivaldi, starting it if needed; `browser: "agent"` goes there directly, e.g. for pages behind a login made in that profile. That path uses raw DevTools calls (`src/web_renderer/agent_vivaldi.py`), because Playwright's `connect_over_cdp` hangs on Vivaldi. It supports load-more buttons, `scroll`, `grep`, `links` and parts, but not `pages`, forms, `click_rows` or iframes.
+- **Bot checks:** Headless Chromium does not pass Cloudflare (Geizhals answered "Nur einen Moment…" every time on 2026-11-13). With `browser: "auto"` (default) the renderer then reads the page again in the agent Vivaldi, starting it if needed; `browser: "agent"` goes there directly, e.g. for pages behind a login made in that profile. That path uses raw DevTools calls (`web_renderer/agent_vivaldi.py`), because Playwright's `connect_over_cdp` hangs on Vivaldi. It supports load-more buttons, `scroll`, `grep`, `links` and parts, but not `pages`, forms, `click_rows` or iframes.
 - **Queue for sensitive sites:** Geizhals (all country sites, skinflint.co.uk and cenowarka.pl) gets one page at a time, with a pause of 1 second after each page and before each click, across all agents of the user. Every agent runs its own `web-renderer`, so the queue is a file lock in `~/.cache/web-renderer/`. If the site still answers 429 (too many requests), the call fails with the advice not to try again. Other sites do not wait. More sites go into `SITES` in `pacing.py`. Other tools, such as the Browser MCP, do not pass through the queue.
 - **Process:** One Chromium serves the whole process, with a fresh context per call and at most `RENDERER_CONCURRENCY` (default 4) pages at once. Requests are answered as they finish, so a slow page does not block the others.
 
-## Geizhals (`src/web_renderer/geizhals.py`)
+## Geizhals (`web_renderer/geizhals.py`)
 
 - **Categories:** from the JSON endpoint behind the breadcrumb menus (`POST /api/gh0/categories` with `{"params": {"m": "1", "lang": "de"}}`), which answers without a browser, one area at a time in the queue: the first search through all 14 areas takes about 20 seconds. Each node carries its id: area `m=1`, group `o=3`, category `cat=hdssd`, or a category with a preset filter such as `cat=hdssd xf=7525_M.2 (PCIe)`. Trees are kept in `~/.cache/web-renderer/` for a day, for all agents.
 - **Lists:** rendered in headless Chromium. Cloudflare lays a check dialog over the page, but the content beneath is complete; the dialog is removed before any click. One JavaScript function reads products, filters, sort options and pagination. Filters come as tokens of the `xf` URL parameter (`ID_VALUE`, ranges `ID_MIN*MAX`), read off the option links, so `ab 480GB` under `Kapazität ab [7139]` is the token `7139_>=480GB`. `promode=true` is set by default, since the simple filter mode shows fewer filters.
 - **Products:** headless Chromium gets Cloudflare's full check here, so product pages open in the agent Vivaldi. Shop links are session-bound redirects and are left out.
 - **URL parameters:** `sort`, `pg` (page), `pagesize` (30, 100), `fs` (search), `bpmin`/`bpmax` (price), `t=v` (price incl. shipping), `hloc` (shop countries), `allvalues=true` (all values of a filter).
 
-## ATS adapters (`src/web_renderer/ats.py`, stdlib only)
+## ATS adapters (`web_renderer/ats.py`, stdlib only)
 
 | System          | Recognised by                                     | Endpoint used                                                                    |
 |-----------------|---------------------------------------------------|----------------------------------------------------------------------------------|
