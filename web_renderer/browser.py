@@ -19,6 +19,7 @@ from pathlib import Path
 
 from .folders import CACHE, CONFIG, NAME
 from .pacing import try_lock
+from .window import minimised, show
 
 DEFAULT_PORT = 9333
 START_SECONDS = 20
@@ -185,8 +186,8 @@ def _start_lock():
         os.close(fd)
 
 
-def start():
-    """DevTools WebSocket URL of the agent browser, which is started first if it is not running."""
+def start(in_front=False):
+    """DevTools WebSocket URL of the agent browser, which is started first if it is not running: minimised, unless in_front is set or the user has to add extensions."""
     if url := running_url():
         return url
     with _start_lock():
@@ -209,12 +210,15 @@ def start():
         # Without GTK_PATH, GTK 3 finds no modules from the profiles: Vivaldi 8.3 unloads GTK modules after start, and KDE's colorreload-gtk-module leaves a file monitor behind whose callback then points into unmapped code. The next colour change in Plasma crashed Vivaldi.
         env.pop("GTK_PATH", None)
         detached = {"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32" else {"start_new_session": True}
-        subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **detached)
-        deadline = time.monotonic() + START_SECONDS
-        while time.monotonic() < deadline:
-            if url := running_url():
-                return url
-            time.sleep(0.25)
+        with contextlib.nullcontext() if in_front or pages else minimised() as settle:
+            subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **detached)
+            deadline = time.monotonic() + START_SECONDS
+            while time.monotonic() < deadline:
+                if url := running_url():
+                    if settle:
+                        settle(port(), url)
+                    return url
+                time.sleep(0.1)
         raise NoBrowser(f"{browser.name} did not open its DevTools port {port()} within {START_SECONDS} s")
 
 
@@ -242,9 +246,9 @@ def add_menu_entry():
 
 
 def write_shortcut(entry, command, icon):
-    """A Windows shortcut that runs `COMMAND browser` with a minimised console window and the browser's own icon."""
+    """A Windows shortcut that runs `COMMAND browser show` with a minimised console window and the browser's own icon."""
     # Windows has no program of its own for this besides its scripting object. The values come as environment variables, so that no path has to be quoted.
-    script = "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:ENTRY); $s.TargetPath = $env:TARGET; $s.Arguments = 'browser'; $s.IconLocation = $env:ICON + ',0'; $s.WindowStyle = 7; $s.Description = 'Browser profile used by AI agents'; $s.Save()"
+    script = "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:ENTRY); $s.TargetPath = $env:TARGET; $s.Arguments = 'browser show'; $s.IconLocation = $env:ICON + ',0'; $s.WindowStyle = 7; $s.Description = 'Browser profile used by AI agents'; $s.Save()"
     env = {**os.environ, "ENTRY": str(entry), "TARGET": command, "ICON": icon}
     result = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
     if result.returncode or not entry.exists():
@@ -259,7 +263,7 @@ def write_desktop_file(entry, command):
 Type=Application
 Name=Agent browser
 Comment=Browser profile used by AI agents
-Exec="{command}" browser
+Exec="{command}" browser show
 Icon={CONFIG / "icon.svg"}
 StartupWMClass={NAME}
 Categories=Network;WebBrowser;
@@ -306,8 +310,10 @@ def run_with_browser(command):
 
 
 def main(arguments):
-    parser = argparse.ArgumentParser(prog=f"{NAME} browser", description="Start the agent browser if it is not running, and print its DevTools URL. It is an installed Chromium-based browser with a profile of its own, in which the user can sign in for the agents.")
+    parser = argparse.ArgumentParser(prog=f"{NAME} browser", description="Start the agent browser minimised if it is not running, and print its DevTools URL. It is an installed Chromium-based browser with a profile of its own, in which the user can sign in for the agents.")
     actions = parser.add_subparsers(dest="action", metavar="ACTION")
+    front = actions.add_parser("show", help="bring the agent browser to the front, started if needed, with URL in a new tab if given")
+    front.add_argument("url", nargs="?", metavar="URL")
     actions.add_parser("list", help="show the installed browsers; * marks the one in use")
     use = actions.add_parser("use", help="choose the browser; without a choice the first of the list is taken")
     use.add_argument("name", choices=[browser.key for browser in BROWSERS])
@@ -342,11 +348,13 @@ def main(arguments):
             print(add_menu_entry())
         elif args.action == "menu":
             menu_entry().unlink(missing_ok=True)
+        elif args.action == "show":
+            show(port(), start(in_front=True), args.url)
         elif args.action == "exec":
             if not args.command:
                 run.error("give a command to run")
             run_with_browser(args.command)
         else:
             print(start())
-    except NoBrowser as error:
+    except (NoBrowser, OSError) as error:
         sys.exit(f"{NAME}: {error}")

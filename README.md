@@ -3,7 +3,7 @@
 Browser tools for AI agents:
 
 - **Reading:** `agent-web-renderer URL [options]` reads the web pages plain fetchers cannot: JavaScript lists, load-more buttons, pagination, search forms, rows without links, iframes, web components, PDFs. It also finds an employer's careers page and reads its job list straight from the applicant tracking system (ATS) behind it. `agent-web-renderer mcp` is the same as a stdio MCP server for agents.
-- **Agent browser:** `agent-web-renderer browser` starts a Chromium-based browser you have installed, visible, with a profile of its own and a DevTools port on 127.0.0.1:9333. Agents drive it through the Browser MCP extension (`@browsermcp/mcp`), and pages with a bot check are read there.
+- **Agent browser:** `agent-web-renderer browser` starts a Chromium-based browser you have installed, in a minimised window, with a profile of its own and a DevTools port on 127.0.0.1:9333. Agents drive it through the Browser MCP extension (`@browsermcp/mcp`), and pages with a bot check are read there.
 
 ## Install
 
@@ -32,7 +32,8 @@ Vivaldi can be the agent browser, but is not used here: it leaves out parts of l
 
 | Command | Effect |
 |---|---|
-| `agent-web-renderer browser` | start the agent browser if it is not running, and print its DevTools URL |
+| `agent-web-renderer browser` | start the agent browser minimised if it is not running, and print its DevTools URL |
+| `agent-web-renderer browser show [URL]` | bring it to the front, with URL in a new tab if given, e.g. to sign in |
 | `agent-web-renderer browser list` | show the installed browsers; `*` marks the one in use |
 | `agent-web-renderer browser use edge` | choose the browser: `vivaldi`, `chrome`, `edge`, `brave` or `chromium`; without a choice the first of the list is taken |
 | `agent-web-renderer browser exec CMD` | start it if needed, then run CMD, e.g. the Browser MCP server |
@@ -41,7 +42,7 @@ Vivaldi can be the agent browser, but is not used here: it leaves out parts of l
 
 - **Extensions:** [Browser MCP](https://chromewebstore.google.com/detail/bjfgambnhccakkhmkepdoekmckoijdlc) lets agents click and type, [Consent-O-Matic](https://chromewebstore.google.com/detail/mdjildafknihdffpkfmmpnpoiajfjnjd) answers cookie banners, and [Fingerprint Spoofer](https://chromewebstore.google.com/detail/facgnnelgcipeopfbjcajpaibhhdjgcp) makes it harder to recognise the browser. Vivaldi, Brave and Chromium on Linux, and all browsers on macOS, install them by themselves. In the others, their store pages open at the first start: click "Add" on each you want.
 - **Sign-ins:** Sign in to a site in this browser if agents should read it with your account. Sign-ins, extension settings and the pairing stay in the profile, separate from your own browser. The DevTools port only listens on 127.0.0.1, but any local program can drive the agent browser and use its sign-ins.
-- **Window:** It has the class `agent-web-renderer`, so a window manager can tell it from your own browser, e.g. to start it minimized.
+- **Window:** It starts minimised and stays so while agents work; `browser show` or the entry in the application menu brings it to the front. On KDE Plasma a KWin script does this, which is loaded for the session and not installed; elsewhere DevTools does, and the window is visible for a moment at the start. Tested on KDE Plasma only. The window has the class `agent-web-renderer`, so a window manager can tell it from your own browser.
 - **Without a Chromium-based browser,** pages behind a bot check (Cloudflare) come back as the check page with a note saying so: the agent then tells you to open the page in your own browser.
 
 | Folder | Linux | Windows | macOS |
@@ -78,6 +79,7 @@ claude mcp add --scope user web-renderer -- agent-web-renderer mcp
 | `pyproject.toml` | Python package |
 | `web_renderer/__main__.py` | entry point: `mcp` starts the MCP server, `browser` the agent browser, anything else is the command line |
 | `web_renderer/browser.py`, `folders.py` | finding, choosing and starting the agent browser; where settings, profiles and caches are kept |
+| `web_renderer/window.py` | its window: starts minimised, comes to the front for `browser show` |
 | `web_renderer/cli.py`, `mcp_server.py` | the two front ends: command-line options; MCP protocol and tool schemas |
 | `web_renderer/render.py` | one URL end to end: headless first, agent browser after a bot check, then cleaning and parts |
 | `web_renderer/headless.py` | loading a page in headless Chromium, PDFs, pagination, iframes |
