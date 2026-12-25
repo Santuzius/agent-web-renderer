@@ -1,4 +1,4 @@
-"""Python environment of the web renderer. With Nix: re-run under nixpkgs' Python with Playwright, its Chromium and pypdf when started without them (straight from the checkout instead of the installed `web-renderer` command). Without Nix (Windows, macOS, other Linux): use the Playwright installed with the package and download its Chromium on first start (in the background for the MCP server)."""
+"""Python environment of the web renderer. With Nix: re-run under nixpkgs' Python with Playwright, its Chromium and pypdf when started without them (straight from the checkout instead of the installed `agent-web-renderer` command). Without Nix (Windows, macOS, other Linux): use the Playwright installed with the package and download its Chromium on first start (in the background for the MCP server)."""
 
 import os
 import shutil
@@ -10,7 +10,7 @@ NIX_ENV = 'let p = import (builtins.getFlake "nixpkgs") {}; in [ (p.python3.with
 
 
 def ensure_playwright():
-    """Re-exec `python -m web_renderer` with the same arguments under nixpkgs' Python with Playwright, pypdf and websockets, unless already there (the installed command is)."""
+    """Run the package again with the same arguments under nixpkgs' Python with Playwright, pypdf and websockets, unless already there (the installed command is)."""
     try:
         import playwright  # noqa: F401
         if os.environ.get("PLAYWRIGHT_BROWSERS_PATH"):
@@ -24,17 +24,19 @@ def ensure_playwright():
             return
     except ImportError:
         if not shutil.which("nix"):
-            sys.exit("web-renderer: Playwright is missing; install web-renderer as a package (see 'Without Nix' in the README)")
+            sys.exit("agent-web-renderer: Playwright is missing; install agent-web-renderer as a package (see the README)")
     if os.environ.get("WEB_RENDERER_BOOTSTRAPPED"):
-        sys.exit("web-renderer: Playwright still missing after bootstrapping through nix")
+        sys.exit("agent-web-renderer: Playwright still missing after bootstrapping through nix")
     paths = subprocess.run(["nix", "build", "--no-link", "--print-out-paths", "--impure", "--expr", NIX_ENV], capture_output=True, text=True)
     if paths.returncode:
-        sys.exit("web-renderer: could not build Playwright from nixpkgs:\n" + paths.stderr[-2000:])
+        sys.exit("agent-web-renderer: could not build Playwright from nixpkgs:\n" + paths.stderr[-2000:])
     pyenv = next(p for p in paths.stdout.split() if "python3" in p)
     browsers = next(p for p in paths.stdout.split() if "playwright-browsers" in p)
     package_parent = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-    env = dict(os.environ, PLAYWRIGHT_BROWSERS_PATH=browsers, WEB_RENDERER_BOOTSTRAPPED="1", PYTHONPATH=package_parent)
-    os.execve(f"{pyenv}/bin/python3", [f"{pyenv}/bin/python3", "-m", "web_renderer", *sys.argv[1:]], env)
+    env = dict(os.environ, PLAYWRIGHT_BROWSERS_PATH=browsers, WEB_RENDERER_BOOTSTRAPPED="1")
+    # At the end of the search path: installed with uv, the package lies next to a Playwright built for another Python, which must not win over nixpkgs' one.
+    run = f"import sys; sys.path.append({package_parent!r}); from web_renderer.__main__ import main; main()"
+    os.execve(f"{pyenv}/bin/python3", [f"{pyenv}/bin/python3", "-P", "-c", run, *sys.argv[1:]], env)
 
 
 _download = {"thread": None, "error": None}
@@ -56,7 +58,7 @@ def wait_for_chromium():
     if _download["thread"] is not None:
         _download["thread"].join()
     if _download["error"] is not None:
-        raise RuntimeError(f"web-renderer: downloading Playwright's Chromium failed: {_download['error']}")
+        raise RuntimeError(f"agent-web-renderer: downloading Playwright's Chromium failed: {_download['error']}")
 
 
 def ensure_chromium():
@@ -65,6 +67,6 @@ def ensure_chromium():
     with sync_playwright() as p:
         if os.path.exists(p.chromium.executable_path):
             return
-    print("web-renderer: downloading Playwright's Chromium (once)", file=sys.stderr)
+    print("agent-web-renderer: downloading Playwright's Chromium (once)", file=sys.stderr)
     # stdin from DEVNULL: on Windows a child that inherits the MCP pipe hangs at start while the server thread blocks in a read on it.
     subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"], stdin=subprocess.DEVNULL, stdout=sys.stderr, check=True)

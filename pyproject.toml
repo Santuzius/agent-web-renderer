@@ -1,18 +1,20 @@
-# Python package of web-renderer: `uv tool install git+https://github.com/Santuzius/agent-web-renderer` gives the `web-renderer` command.
+# `uv tool install git+https://github.com/Santuzius/agent-web-renderer` gives the `agent-web-renderer` command.
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "web-renderer"
+name = "agent-web-renderer"
 version = "0.1.0"
-description = "Read web pages that plain fetchers cannot, as Markdown; command line and MCP server"
+description = "Read web pages that plain fetchers cannot, as Markdown, and start a browser for AI agents; command line and MCP server"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
 dependencies = ["playwright", "pypdf", "websockets"]
 
 [project.scripts]
+agent-web-renderer = "web_renderer.__main__:main"
+# The former name, for setups that still use it.
 web-renderer = "web_renderer.__main__:main"
 
 [tool.hatch.build.targets.wheel]

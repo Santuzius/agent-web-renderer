@@ -1,15 +1,14 @@
 """Turning a rendered frame into Markdown: Defuddle, Readability and a whole-page mode run in the page, and pick() chooses the result."""
 
-import os
 import re
 import urllib.request
-from pathlib import Path
+
+from .folders import CACHE
 
 JS_LIBS = {
     "defuddle": "https://cdn.jsdelivr.net/npm/defuddle@0.19.4/dist/index.full.js",
     "readability": "https://cdn.jsdelivr.net/npm/@mozilla/readability@0.6.0/Readability.js",
 }
-CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "web-renderer"
 AUTO_FULL_RATIO = 1.3
 AUTO_FRAGMENT_RATIO = 3
 AUTO_SMALL_PAGE = 3000

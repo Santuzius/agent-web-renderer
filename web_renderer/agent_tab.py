@@ -1,26 +1,20 @@
-"""Reading a page in the agent Vivaldi (profile "Agent", started by `agent-browser`) over the Chrome DevTools Protocol.
+"""Reading a page in the agent browser (see browser.py) over the Chrome DevTools Protocol.
 
 Why: headless Chromium does not pass Cloudflare's bot check; Geizhals answered "Nur einen Moment…" to every headless call on 2026-11-13, while the same page opened at once in the visible Vivaldi. Why raw CDP instead of Playwright: Playwright's connect_over_cdp hangs on Vivaldi (a page target never answers Page.enable), whereas plain Target.createTarget/Runtime.evaluate work.
 
-The page opens as the active tab, so the user can watch in the agent Vivaldi, is read with the same extractors as in extraction.py and is closed again. Load-more buttons and scrolling work; pagination, forms, click_rows and iframes do not (a note says so).
+The page opens as the active tab, so the user can watch in the agent browser, is read with the same extractors as in extraction.py and is closed again. Load-more buttons and scrolling work; pagination, forms, click_rows and iframes do not (a note says so).
 """
 
 import asyncio
 import itertools
 import json
-import os
 import re
-import shutil
-import subprocess
-import sys
-import urllib.request
 
 import websockets
 
-from . import pacing
+from . import browser, pacing
 from .extraction import EXTRACT, FLATTEN_SHADOW, LINKS, MARK_HIDDEN, MENUS, NOISE_SELECTOR_RE, extractor_scripts, pick, text_weight, with_menus
 
-PORT = int(os.environ.get("AGENT_BROWSER_PORT", "9333"))
 BOT_TITLE_RE = re.compile(r"just a moment|nur einen moment|einen moment bitte|attention required|checking your browser|verify(ing)? you are human|access denied|zugriff verweigert", re.I)
 
 # Same order as page_actions.CLICKABLE: real controls before li/span. Returns the clicked element's text, or null.
@@ -34,23 +28,6 @@ CLICK_MATCHING = """(pattern) => {
   }
   return null;
 }"""
-
-
-def ws_url():
-    """DevTools WebSocket URL of the agent browser, starting it first if it is not running."""
-    def version():
-        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/json/version", timeout=2) as r:
-            return json.load(r)["webSocketDebuggerUrl"]
-    try:
-        return version()
-    except OSError:
-        launcher = os.environ.get("AGENT_BROWSER") or shutil.which("agent-browser")
-        script = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "agent-browser.sh")
-        if not launcher and (sys.platform != "linux" or not os.path.exists(script)):
-            raise RuntimeError(f"no agent browser on this system (agent-browser runs on Linux only, and nothing listens on DevTools port {PORT})")
-        launcher = [launcher] if launcher else ["bash", script]
-        subprocess.run(launcher, check=True, timeout=30, capture_output=True)
-        return version()
 
 
 class Tab:
@@ -113,11 +90,11 @@ class Tab:
 
 
 async def render(url, o, notes):
-    """Open url in the agent Vivaldi and extract it. Returns (title, final_url, body, modes, links) like headless.interact_and_extract."""
+    """Open url in the agent browser and extract it. Returns (title, final_url, body, modes, links) like headless.interact_and_extract."""
     unsupported = [k for k in ("pages", "fill", "select", "click_rows") if o.get(k)]
     if unsupported:
         notes.append(f"agent browser: {', '.join(unsupported)} not supported there; ignored")
-    async with websockets.connect(await asyncio.to_thread(ws_url), max_size=None, open_timeout=15) as ws:
+    async with websockets.connect(await asyncio.to_thread(browser.start), max_size=None, open_timeout=15) as ws:
         tab = Tab(ws)
         try:
             await tab.open()

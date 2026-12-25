@@ -3,7 +3,7 @@
 Why a module of its own: product browsing is a frequent task, and the generic renderer leaves gaps there. The category menus in the breadcrumb only load on hover, every filter link repeats the whole address with all active filters (a list page came to 100,000 characters with all groups open), and headless Chromium gets Cloudflare's bot check on product pages. Here
 - the category tree comes from the JSON endpoint behind those menus (POST /api/gh0/categories, answers without cookies or bot check);
 - list pages are rendered headless (the bot-check dialog over them only blocks clicks, the content is complete) and read by one JavaScript function;
-- product pages open in the agent Vivaldi, which passes the check;
+- product pages open in the agent browser, which passes the check;
 - filters are written as tokens of the xf URL parameter (7136_ADATA, 7138_128000*250000), which geizhals_list takes back in add/remove.
 
 URL scheme (observed 2026-11-13): ?m=N area, ?o=N group, ?cat=ID category; xf=ID_VALUE~ID_VALUE active filters (ID_MIN*MAX for ranges); sort=…, pg=N page, pagesize=30|100, fs=search text, hloc=de|at|… shop countries, t=v price including shipping; a3265324.html product.
@@ -17,8 +17,9 @@ import re
 import time
 import urllib.parse
 
-from . import agent_vivaldi, ats, pacing
-from .extraction import CACHE
+from . import agent_tab, ats, pacing
+from .browser import start
+from .folders import CACHE
 from .page_actions import settle
 
 BASE = "https://geizhals.de/"
@@ -201,7 +202,7 @@ def change(href, current):
 # ---------------------------------------------------------------- page access
 
 async def evaluate(chromium, url, js, arg, wait=8000, browser="auto"):
-    """Open url, run the async JavaScript function js(arg) in it and return (value, final URL, notes). Headless first; on a Cloudflare check page (or with browser='agent') in the agent Vivaldi."""
+    """Open url, run the async JavaScript function js(arg) in it and return (value, final URL, notes). Headless first; on a Cloudflare check page (or with browser='agent') in the agent browser."""
     notes = []
     if browser != "agent":
         ctx = await chromium.new_context(locale="de-DE", viewport={"width": 1566, "height": 1400}, user_agent=UA)
@@ -213,14 +214,14 @@ async def evaluate(chromium, url, js, arg, wait=8000, browser="auto"):
             response = await page.goto(url, wait_until="domcontentloaded", timeout=45000)
             pacing.check_ban(url, response.status if response else 0)
             await settle(page, wait)
-            if not agent_vivaldi.BOT_TITLE_RE.search(await page.title()):
+            if not agent_tab.BOT_TITLE_RE.search(await page.title()):
                 return await page.evaluate(js, arg), page.url, notes
-            notes.append("headless Chromium got Cloudflare's check; read in the agent Vivaldi instead")
+            notes.append("headless Chromium got Cloudflare's check; read in the agent browser instead")
             await pacing.pause(url)
         finally:
             await ctx.close()
-    async with agent_vivaldi.websockets.connect(await asyncio.to_thread(agent_vivaldi.ws_url), max_size=None, open_timeout=15) as ws:
-        tab = agent_vivaldi.Tab(ws)
+    async with agent_tab.websockets.connect(await asyncio.to_thread(start), max_size=None, open_timeout=15) as ws:
+        tab = agent_tab.Tab(ws)
         try:
             await tab.open()
             await tab.send("Page.navigate", {"url": url})
@@ -231,7 +232,7 @@ async def evaluate(chromium, url, js, arg, wait=8000, browser="auto"):
                     title = await tab.eval("() => document.title", timeout=5)
                 except Exception:
                     continue
-                if not agent_vivaldi.BOT_TITLE_RE.search(title or "") and title:
+                if not agent_tab.BOT_TITLE_RE.search(title or "") and title:
                     break
             await tab.settle(wait)
             if re.match(r"429\b", await tab.eval("() => document.title") or ""):
@@ -270,7 +271,7 @@ LIST_JS = r"""async (opts) => {
   const out = { heading: text(document, 'h1'), breadcrumb: [], products: [], groups: [], active: [], sorts: [], pages: null, pagesizes: [], price: [] };
   document.querySelectorAll('nav[aria-label=breadcrumbs] li a').forEach(a => out.breadcrumb.push([clean(a.innerText), a.href]));
 
-  // Products: gallery view (headless default) and list view (the user's setting in the agent Vivaldi) share the class suffixes.
+  // Products: gallery view (headless default) and list view (the user's setting in the agent browser) share the class suffixes.
   const items = document.querySelectorAll('[class*="view__item"]');
   items.forEach(item => {
     const name = item.querySelector('[class*="view__name-link"], [class*="view__name"] a');
@@ -383,6 +384,16 @@ PRODUCT_JS = r"""async (opts) => {
 
 # ---------------------------------------------------------------- formatting
 
+def bar_label(label):
+    """Label of a histogram bar without the word for products: "bis 250GB (17 Produkte)" becomes "bis 250GB (17)"."""
+    return cell(re.sub(r" Produkte?\)$", ")", label))
+
+
+def product_number(href):
+    """The digits of a product address: 123 in "/name-a123.html"."""
+    return re.search(r"-a(\d+)", href).group(1)
+
+
 def cell(s):
     return (s or "").replace("|", "\\|").strip()
 
@@ -491,7 +502,7 @@ def format_list(data, url, all_filters, show_filters, max_products):
                 if e["range"]:
                     parts.append(f"range {e['range'][0]}–{e['range'][1]}, token {e['id']}_MIN*MAX in the unit of the bars")
                 if e["buckets"]:
-                    parts.append("bars: " + " · ".join(f"{cell(re.sub(r' Produkte?\)$', ')', b['label']))} {option_text(b['href'], url, e['id'], '')}" for b in e["buckets"]))
+                    parts.append("bars: " + " · ".join(f"{bar_label(b['label'])} {option_text(b['href'], url, e['id'], '')}" for b in e["buckets"]))
                 if e["more"]:
                     _, _, other = change(e["more"], url)
                     parts.append("more values: params=" + json.dumps(other, ensure_ascii=False))
@@ -510,7 +521,7 @@ def format_product(data, url, max_offers):
     if data.get("variantList"):
         out.append(f"Variants: {data['variantList'][0]} ({data['variantList'][1]})")
     if data["variants"]:
-        out.append("Variant products: " + " · ".join(f"{cell(t)} [a{re.search(r'-a(\d+)', h).group(1)}]" for t, h in data["variants"][:20]))
+        out.append("Variant products: " + " · ".join(f"{cell(t)} [a{product_number(h)}]" for t, h in data["variants"][:20]))
     offers = data["offers"]
     out.append("")
     out.append(f"## Offers ({len(offers)}; cheapest first as on the page; shop links are session-bound redirects and left out)")

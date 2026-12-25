@@ -2,23 +2,39 @@
 
 Browser tools for AI agents:
 
-- **`web-renderer`:** reads the web pages plain fetchers cannot: JavaScript lists, load-more buttons, pagination, search forms, rows without links, iframes, web components, PDFs. It also finds an employer's careers page and reads its job list straight from the applicant tracking system (ATS) behind it. `web-renderer mcp` is a stdio MCP server for agents, `web-renderer URL [options]` the same on the command line.
-- **`agent-browser`:** starts the agent Vivaldi, a visible Vivaldi with its own profile in `~/.config/agent-browser` and a DevTools port on 127.0.0.1:9333. Agents drive it through the Browser MCP extension (`@browsermcp/mcp`), and `web-renderer` reads a page there when its headless Chromium hits a bot check. The window has the class `agent-browser`, so a window manager can tell it from the normal Vivaldi, e.g. to start it minimized. Linux only.
+- **Reading:** `agent-web-renderer URL [options]` reads the web pages plain fetchers cannot: JavaScript lists, load-more buttons, pagination, search forms, rows without links, iframes, web components, PDFs. It also finds an employer's careers page and reads its job list straight from the applicant tracking system (ATS) behind it. `agent-web-renderer mcp` is the same as a stdio MCP server for agents.
+- **Agent browser:** `agent-web-renderer browser` starts a Chromium-based browser you have installed, visible, with a profile of its own and a DevTools port on 127.0.0.1:9333. Agents drive it through the Browser MCP extension (`@browsermcp/mcp`), and pages with a bot check are read there.
 
 ## Install
 
-`web-renderer` runs on Linux, Windows and macOS. With [uv](https://docs.astral.sh/uv/getting-started/installation/) and git installed:
+With [uv](https://docs.astral.sh/uv/getting-started/installation/) and git installed, on Linux, Windows and macOS:
 
 ```sh
 uv tool install git+https://github.com/Santuzius/agent-web-renderer
-web-renderer https://example.com
+agent-web-renderer https://example.com
 ```
 
 The first start downloads Playwright's Chromium (about 200 MB, to Playwright's default cache) in the background; progress goes to stderr, and the first page waits until it is done.
 
-`agent-browser` is the script `agent-browser.sh`: link it into a folder of your `PATH` under the name `agent-browser`. It starts the installed `vivaldi`. Install [Browser MCP](https://chromewebstore.google.com/detail/bjfgambnhccakkhmkepdoekmckoijdlc) in its window once, so that agents can drive it. Without `agent-browser`, pages behind a bot check (Cloudflare) come back as the check page with a note saying so: the agent then tells you to open the page in your own browser.
+## Agent browser
 
-Logins, extension settings and the Browser MCP pairing are kept in `~/.config/agent-browser`. The DevTools port only listens on 127.0.0.1, but any local program can drive the agent Vivaldi and use its logins.
+| Command | Effect |
+|---|---|
+| `agent-web-renderer browser` | start the agent browser if it is not running, and print its DevTools URL |
+| `agent-web-renderer browser list` | show the installed browsers; `*` marks the one in use |
+| `agent-web-renderer browser use edge` | choose the browser: `vivaldi`, `chrome`, `edge`, `brave` or `chromium`; without a choice the first of the list is taken |
+| `agent-web-renderer browser exec CMD` | start it if needed, then run CMD, e.g. the Browser MCP server |
+| `agent-web-renderer browser menu add` | add it to the application menu (Linux); `menu remove` takes it out again |
+
+- **Browser MCP:** Vivaldi, Brave and Chromium on Linux, and all browsers on macOS, install [the extension](https://chromewebstore.google.com/detail/bjfgambnhccakkhmkepdoekmckoijdlc) by themselves. In the others, its store page opens at the first start: click "Add" once.
+- **Sign-ins:** Sign in to a site in this browser if agents should read it with your account. Sign-ins, extension settings and the pairing stay in the profile, separate from your own browser. The DevTools port only listens on 127.0.0.1, but any local program can drive the agent browser and use its sign-ins.
+- **Window:** It has the class `agent-web-renderer`, so a window manager can tell it from your own browser, e.g. to start it minimized.
+- **Without a Chromium-based browser,** pages behind a bot check (Cloudflare) come back as the check page with a note saying so: the agent then tells you to open the page in your own browser.
+
+| Folder | Linux | Windows | macOS |
+|---|---|---|---|
+| Settings (`settings.json`) and one profile per browser | `~/.config/agent-web-renderer/` | `%LOCALAPPDATA%\agent-web-renderer\` | `~/Library/Application Support/agent-web-renderer/` |
+| Cache | `~/.cache/agent-web-renderer/` | `cache\` in the same folder | `~/Library/Caches/agent-web-renderer/` |
 
 The last version with a Nix flake and a Home Manager module is [`v0.1.0`](https://github.com/Santuzius/agent-web-renderer/tree/v0.1.0).
 
@@ -28,18 +44,18 @@ Zed, in `~/.config/zed/settings.json`:
 
 ```json
 "context_servers": {
-  "web-renderer": { "command": "web-renderer", "args": ["mcp"] },
+  "web-renderer": { "command": "agent-web-renderer", "args": ["mcp"] },
   "web-browser": {
-    "command": "agent-browser",
-    "args": ["exec", "npx", "--yes", "@browsermcp/mcp@2.4.0"]
+    "command": "agent-web-renderer",
+    "args": ["browser", "exec", "npx", "--yes", "@browsermcp/mcp@2.4.0"]
   }
 }
 ```
 
-`agent-browser exec CMD` starts the agent Vivaldi if needed and then runs CMD, here the Browser MCP server. Profiles with `"enable_all_context_servers": false` also list the tools under `context_servers.<name>.tools`. For the `claude` CLI:
+Profiles with `"enable_all_context_servers": false` also list the tools under `context_servers.<name>.tools`. For the `claude` CLI:
 
 ```bash
-claude mcp add --scope user web-renderer -- web-renderer mcp
+claude mcp add --scope user web-renderer -- agent-web-renderer mcp
 ```
 
 ## Files
@@ -47,12 +63,12 @@ claude mcp add --scope user web-renderer -- web-renderer mcp
 | Path | Content |
 |---|---|
 | `pyproject.toml` | Python package |
-| `agent-browser.sh` | `agent-browser` |
-| `web_renderer/__main__.py` | entry point: `mcp` starts the MCP server, anything else the command line |
+| `web_renderer/__main__.py` | entry point: `mcp` starts the MCP server, `browser` the agent browser, anything else is the command line |
+| `web_renderer/browser.py`, `folders.py` | finding, choosing and starting the agent browser; where settings, profiles and caches are kept |
 | `web_renderer/cli.py`, `mcp_server.py` | the two front ends: command-line options; MCP protocol and tool schemas |
-| `web_renderer/render.py` | one URL end to end: headless first, agent Vivaldi after a bot check, then cleaning and parts |
+| `web_renderer/render.py` | one URL end to end: headless first, agent browser after a bot check, then cleaning and parts |
 | `web_renderer/headless.py` | loading a page in headless Chromium, PDFs, pagination, iframes |
-| `web_renderer/agent_vivaldi.py` | the same in the agent Vivaldi over DevTools |
+| `web_renderer/agent_tab.py` | the same in the agent browser over DevTools |
 | `web_renderer/own_markdown.py` | the Markdown version a site offers of its own page, and whether it is complete |
 | `web_renderer/pacing.py` | queue for sensitive sites, shared by all processes |
 | `web_renderer/page_actions.py` | clicking, forms, consent banners, scrolling |
@@ -61,7 +77,7 @@ claude mcp add --scope user web-renderer -- web-renderer mcp
 | `web_renderer/options.py`, `environment.py` | option defaults; Playwright's Chromium, and nixpkgs' Python when run from the checkout |
 | `web_renderer/ats.py` | ATS adapters |
 | `web_renderer/geizhals.py` | Geizhals category tree, product lists and product pages as structured data |
-| `icon/` | icon of the agent Vivaldi |
+| `web_renderer/robot-badge.svg` | icon of the agent browser |
 
 To try a change without installing it, run the package from the checkout (`python3 -m web_renderer URL`). Where Nix is installed, it builds its Python environment itself on the first run.
 
@@ -90,7 +106,7 @@ On 2026-10-07 a dozen agents searched municipal, utility and company careers pag
 | `geizhals_list` | A Geizhals product list as a table, with sort options, pages, active filters and every filter as a short `xf` token; changed with `add`/`remove`, `sort`, `page`, `price_min`/`price_max` |
 | `geizhals_product` | Offers (price, shop, country, shop rating, availability, delivery, shipping) and data sheet of one product |
 
-On the command line (`web-renderer --help`) the same options apply, plus `--urls FILE --parallel N` for batches and `--python SCRIPT` to run an own Playwright script in the same environment.
+On the command line (`agent-web-renderer --help`) the same options apply, plus `--urls FILE --parallel N` for batches and `--python SCRIPT` to run an own Playwright script in the same environment.
 
 ## Renderer behaviour
 
@@ -114,15 +130,15 @@ On the command line (`web-renderer --help`) the same options apply, plus `--urls
 - **PDF:** pypdf reads the text layer.
 - **Times:** Milliseconds; values below 100 are read as seconds.
 - **Output size:** Link texts are tidied, jump marks (`#offerlist`) and repeated targets become plain text, and targets over 100 characters become short keys (`[zum Angebot](L7)`). The server keeps the full addresses until it restarts: `render_page` opens a key directly, `link_urls` returns the address. On the command line, where nothing outlives the call, such targets lose their parameters (`https://geizhals.de/x.html?…`) or, if still long, their deeper path (`https://geizhals.de/redir/…`). `full_urls` keeps them whole. On a Geizhals product page with 32 offers this cut 57,000 characters to 23,000. Longer output is cut at paragraph breaks into parts; the footer says `[part 1/3 …; next: part=2]`.
-- **Bot checks:** Headless Chromium does not pass Cloudflare (Geizhals answered "Nur einen Moment…" every time on 2026-11-13). With `browser: "auto"` (default) the renderer then reads the page again in the agent Vivaldi, starting it if needed; `browser: "agent"` goes there directly, e.g. for pages behind a login made in that profile. That path uses raw DevTools calls (`web_renderer/agent_vivaldi.py`), because Playwright's `connect_over_cdp` hangs on Vivaldi. It supports load-more buttons, `scroll`, `grep`, `links` and parts, but not `pages`, forms, `click_rows` or iframes.
-- **Queue for sensitive sites:** Geizhals (all country sites, skinflint.co.uk and cenowarka.pl) gets one page at a time, with a pause of 1 second after each page and before each click, across all agents of the user. Every agent runs its own `web-renderer`, so the queue is a file lock in `~/.cache/web-renderer/`. If the site still answers 429 (too many requests), the call fails with the advice not to try again. Other sites do not wait. More sites go into `SITES` in `pacing.py`. Other tools, such as the Browser MCP, do not pass through the queue.
+- **Bot checks:** Headless Chromium does not pass Cloudflare (Geizhals answered "Nur einen Moment…" every time on 2026-11-13). With `browser: "auto"` (default) the renderer then reads the page again in the agent browser, starting it if needed; `browser: "agent"` goes there directly, e.g. for pages behind a login made in that profile. That path uses raw DevTools calls (`web_renderer/agent_tab.py`), because Playwright's `connect_over_cdp` hangs on Vivaldi. It supports load-more buttons, `scroll`, `grep`, `links` and parts, but not `pages`, forms, `click_rows` or iframes.
+- **Queue for sensitive sites:** Geizhals (all country sites, skinflint.co.uk and cenowarka.pl) gets one page at a time, with a pause of 1 second after each page and before each click, across all agents of the user. Every agent runs its own `agent-web-renderer`, so the queue is a file lock in the cache folder. If the site still answers 429 (too many requests), the call fails with the advice not to try again. Other sites do not wait. More sites go into `SITES` in `pacing.py`. Other tools, such as the Browser MCP, do not pass through the queue.
 - **Process:** One Chromium serves the whole process, with a fresh context per call and at most `RENDERER_CONCURRENCY` (default 4) pages at once. Requests are answered as they finish, so a slow page does not block the others.
 
 ## Geizhals (`web_renderer/geizhals.py`)
 
-- **Categories:** from the JSON endpoint behind the breadcrumb menus (`POST /api/gh0/categories` with `{"params": {"m": "1", "lang": "de"}}`), which answers without a browser, one area at a time in the queue: the first search through all 14 areas takes about 20 seconds. Each node carries its id: area `m=1`, group `o=3`, category `cat=hdssd`, or a category with a preset filter such as `cat=hdssd xf=7525_M.2 (PCIe)`. Trees are kept in `~/.cache/web-renderer/` for a day, for all agents.
+- **Categories:** from the JSON endpoint behind the breadcrumb menus (`POST /api/gh0/categories` with `{"params": {"m": "1", "lang": "de"}}`), which answers without a browser, one area at a time in the queue: the first search through all 14 areas takes about 20 seconds. Each node carries its id: area `m=1`, group `o=3`, category `cat=hdssd`, or a category with a preset filter such as `cat=hdssd xf=7525_M.2 (PCIe)`. Trees are kept in the cache folder for a day, for all agents.
 - **Lists:** rendered in headless Chromium. Cloudflare lays a check dialog over the page, but the content beneath is complete; the dialog is removed before any click. One JavaScript function reads products, filters, sort options and pagination. Filters come as tokens of the `xf` URL parameter (`ID_VALUE`, ranges `ID_MIN*MAX`), read off the option links, so `ab 480GB` under `Kapazität ab [7139]` is the token `7139_>=480GB`. `promode=true` is set by default, since the simple filter mode shows fewer filters.
-- **Products:** headless Chromium gets Cloudflare's full check here, so product pages open in the agent Vivaldi. Shop links are session-bound redirects and are left out.
+- **Products:** headless Chromium gets Cloudflare's full check here, so product pages open in the agent browser. Shop links are session-bound redirects and are left out.
 - **URL parameters:** `sort`, `pg` (page), `pagesize` (30, 100), `fs` (search), `bpmin`/`bpmax` (price), `t=v` (price incl. shipping), `hloc` (shop countries), `allvalues=true` (all values of a filter).
 
 ## ATS adapters (`web_renderer/ats.py`, stdlib only)
@@ -157,11 +173,11 @@ Tested against live endpoints on 2026-10-07: KACO (Personio), Hitachi (Workday, 
 
 ## Caches
 
-Defuddle and Readability are fetched from jsDelivr at pinned versions and cached in `~/.cache/web-renderer/`, next to the category trees of Geizhals and its queue.
+Defuddle and Readability are fetched from jsDelivr at pinned versions and cached in the cache folder, next to the category trees of Geizhals and its queue.
 
 ## Known gaps
 
 - **interamt.de:** The search form has dynamic Wicket IDs and ignores URL parameters. Use `render_page` with `fill` on a stable selector (`input[placeholder*=…]`), or the authority's list `interamt.de/koop/app/trefferliste?partner={id}`.
 - **umantis:** Pagination (`tc{N}=p{page}`) always returned page 1, even with a cookie jar.
 - **persis:** Pagination runs via POST `page=N` with a session; not built in.
-- **Bot protection:** Akamai blocked Tesla, Schneider Electric, SEW and HBK with a 403 in headless Chromium. Whether the agent Vivaldi gets through is untested; otherwise use the ATS API or search-engine snippets.
+- **Bot protection:** Akamai blocked Tesla, Schneider Electric, SEW and HBK with a 403 in headless Chromium. Whether the agent browser gets through is untested; otherwise use the ATS API or search-engine snippets.

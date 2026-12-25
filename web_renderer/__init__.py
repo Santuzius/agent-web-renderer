@@ -7,7 +7,8 @@ Modules, in the order a render passes through them:
 - render: one URL end to end; Renderer keeps one Chromium per process
 - options: defaults and normalisation of the render options
 - headless: loading a page in headless Chromium (Playwright), PDFs, pagination, iframes
-- agent_vivaldi: the same in the agent Vivaldi over DevTools, for pages behind a bot check
+- browser, folders: starting the agent browser (`agent-web-renderer browser`); where settings, profiles and caches are kept
+- agent_tab: the same in the agent browser over DevTools, for pages behind a bot check
 - page_actions: clicking, forms, consent, scrolling, iframe discovery
 - extraction: Defuddle, Readability and whole-page extraction and the choice between them
 - markdown: tidying, grep, parts and the text format of a result

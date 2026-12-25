@@ -43,7 +43,7 @@ class LinkKeys:
         try:
             return self.urls[ref.strip()]
         except KeyError:
-            raise ValueError(f"unknown link key {ref}; keys hold only until the web-renderer server restarts, so render the page again") from None
+            raise ValueError(f"unknown link key {ref}; keys hold only until the server restarts, so render the page again") from None
 
 
 def compact_links(md, full_urls, notes, base_url="", link_keys=None):

@@ -1,4 +1,4 @@
-"""MCP server over stdio (`web-renderer mcp`): render pages in headless Chromium (in the agent Vivaldi after a bot check), find an employer's careers page and read job lists straight from the applicant tracking system behind it, and browse Geizhals as structured data (geizhals.py).
+"""MCP server over stdio (`agent-web-renderer mcp`): render pages in headless Chromium (in the agent browser after a bot check), find an employer's careers page and read job lists straight from the applicant tracking system behind it, and browse Geizhals as structured data (geizhals.py).
 
 Why it exists: fetcher-mcp (Readability over one page) drops list items, ignores load-more buttons, pagination, iframes and forms, and a job search with a dozen agents on 2026-10-07 spent most of its ~1,400 tool calls working around that with render-page.py over Bash, curl loops and throwaway parsers. The same capabilities are tools here, so agents without Bash can use them and nobody rewrites a Workday client again. Requests are handled concurrently: one Chromium, a fresh context per call, at most RENDERER_CONCURRENCY pages at once.
 
@@ -35,7 +35,7 @@ RENDER_PROPS = {
     "part": {"type": "integer", "description": "Which part to return (1-based), e.g. 2 after a footer '[part 1/3 …; next: part=2]'. The page is rendered again, so prefer grep for a single fact."},
     "start": {"type": "integer", "description": "Character offset, an alternative to part."},
     "full_urls": {"type": "boolean", "description": "Keep link targets longer than 100 characters (replaced by short keys such as L7 by default, since tracking and redirect links otherwise eat half the output; render_page accepts a key as url, link_urls returns the address)."},
-    "browser": {"type": "string", "enum": ["auto", "headless", "agent"], "description": "auto (default): headless Chromium, and the agents' visible Vivaldi (logged in, passes Cloudflare) if headless hits a bot check. agent: always Vivaldi, e.g. for pages behind the user's login; pages/fill/select/click_rows/iframes are not available there."},
+    "browser": {"type": "string", "enum": ["auto", "headless", "agent"], "description": "auto (default): headless Chromium, and the agents' visible browser (logged in, passes Cloudflare) if headless hits a bot check. agent: always Vivaldi, e.g. for pages behind the user's login; pages/fill/select/click_rows/iframes are not available there."},
     "accept_cookies": {"type": "boolean", "description": "Click an 'Akzeptieren'/'Accept' consent button first (any frame). Needed when content stays hidden or a backdrop blocks clicks."},
     "wait": {"type": "integer", "description": "Milliseconds to wait for the network to go idle after load and after each click (default 8000). Values below 100 are read as seconds."},
 }
@@ -128,7 +128,7 @@ TOOLS = [
     },
     {
         "name": "geizhals_product",
-        "description": "A Geizhals product page: offers as a table (price, shop, country, shop rating, availability, delivery time, shipping and payment), variant products and the full data sheet. Opens in the agent Vivaldi, since headless Chromium gets Cloudflare's check on product pages.",
+        "description": "A Geizhals product page: offers as a table (price, shop, country, shop rating, availability, delivery time, shipping and payment), variant products and the full data sheet. Opens in the agent browser, since headless Chromium gets Cloudflare's check on product pages.",
         "inputSchema": {"type": "object", "required": ["product"], "properties": {
             "product": {"type": "string", "description": "Product id from geizhals_list ('a3265324'), or a product URL or link key."},
             "incl_shipping": {"type": "boolean", "description": "Prices including shipping."},
@@ -307,7 +307,7 @@ async def handle(msg):
         return None
     ok = lambda result: {"jsonrpc": "2.0", "id": mid, "result": result}
     if method == "initialize":
-        return ok({"protocolVersion": (msg.get("params") or {}).get("protocolVersion") or PROTOCOL_VERSION, "capabilities": {"tools": {"listChanged": False}}, "serverInfo": {"name": "web-renderer", "version": "0.1.0"}})
+        return ok({"protocolVersion": (msg.get("params") or {}).get("protocolVersion") or PROTOCOL_VERSION, "capabilities": {"tools": {"listChanged": False}}, "serverInfo": {"name": "agent-web-renderer", "version": "0.1.0"}})
     if method == "tools/list":
         return ok({"tools": TOOLS})
     if method == "tools/call":

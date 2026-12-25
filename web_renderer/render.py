@@ -1,9 +1,9 @@
-"""Rendering one URL: headless Chromium first, the agent Vivaldi after a bot check, then cleaning and cutting into parts. Renderer keeps one Chromium for the whole process."""
+"""Rendering one URL: headless Chromium first, the agent browser after a bot check, then cleaning and cutting into parts. Renderer keeps one Chromium for the whole process."""
 
 import asyncio
 import re
 
-from . import agent_vivaldi, pacing
+from . import agent_tab, pacing
 from .headless import render_headless
 from .markdown import clean_markdown, filter_lines, parts
 from .options import normalise
@@ -12,21 +12,21 @@ from .options import normalise
 async def render(chromium, url, link_keys=None, **opts):
     """Render one URL. Returns a dict with title, url, mode, notes, content (one part), total_chars, start, end, part, parts, links, rows.
 
-    browser: "headless" (own Chromium), "agent" (the agents' visible Vivaldi, see agent_vivaldi.py) or "auto": headless, and the agent Vivaldi when headless hits a bot check."""
+    browser: "headless" (own Chromium), "agent" (the agents' visible browser, see agent_tab.py) or "auto": headless, and the agent browser when headless hits a bot check."""
     o, notes = normalise(opts)
     links, rows = [], []
     if o["browser"] == "agent":
-        title, final_url, body, modes, links = await agent_vivaldi.render(url, o, notes)
+        title, final_url, body, modes, links = await agent_tab.render(url, o, notes)
     else:
         base_notes = list(notes)
         title, final_url, body, modes, status = await render_headless(chromium, url, o, notes, links, rows)
         if o["browser"] == "auto" and modes != ["pdf"]:
-            if agent_vivaldi.blocked(title, body, status):
-                notes[:] = base_notes + [f"headless Chromium got a bot check ({title!r}); read the page in the agent Vivaldi instead"]
+            if agent_tab.blocked(title, body, status):
+                notes[:] = base_notes + [f"headless Chromium got a bot check ({title!r}); read the page in the agent browser instead"]
                 links.clear()
                 try:
                     await pacing.pause(url)
-                    title, final_url, body, modes, links[:] = await agent_vivaldi.render(url, o, notes)
+                    title, final_url, body, modes, links[:] = await agent_tab.render(url, o, notes)
                 except Exception as e:
                     notes.append(f"agent browser failed ({str(e).splitlines()[0]}); returning the bot-check page. Try the browser MCP if there is one, else tell the user that this page needs a look in their own browser")
     return finish(title, final_url, body, modes, links, rows, o, notes, link_keys)

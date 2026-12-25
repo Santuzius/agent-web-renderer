@@ -1,4 +1,4 @@
-"""One queue per sensitive site, shared by all web-renderer processes of the user (every agent starts its own): one page at a time, and a pause between any two actions. On 2026-12-25 a handful of simultaneous requests earned the whole connection a temporary ban from Geizhals (HTTP 429 "Too Fast").
+"""One queue per sensitive site, shared by all agent-web-renderer processes of the user (every agent starts its own): one page at a time, and a pause between any two actions. On 2026-12-25 a handful of simultaneous requests earned the whole connection a temporary ban from Geizhals (HTTP 429 "Too Fast").
 
 The queue is a lock on a file, which the system releases even if a process dies; the file's modification time says when the last action ended."""
 
@@ -10,7 +10,7 @@ import time
 import urllib.parse
 from dataclasses import dataclass
 
-from .extraction import CACHE
+from .folders import CACHE
 
 POLL_SECONDS = 0.1
 
@@ -43,7 +43,7 @@ def check_ban(url, status):
         raise Banned(f"{site.name} has temporarily banned this connection (HTTP 429, too many requests). Do not retry now, in no tool: tell the user and go on without this site")
 
 
-def _try_lock(fd):
+def try_lock(fd):
     """True if the lock on the open file fd was free and is now held."""
     try:
         if os.name == "nt":
@@ -72,7 +72,7 @@ class _Queue:
     def wait(self):
         """Seconds until it is worth asking again, 0 when it is this caller's turn."""
         if not self.held:
-            if not _try_lock(self.fd):
+            if not try_lock(self.fd):
                 return POLL_SECONDS
             self.held = True
         rest = self.site.pause - (time.time() - os.fstat(self.fd).st_mtime)
