@@ -17,6 +17,7 @@ import urllib.request
 
 import websockets
 
+from . import pacing
 from .extraction import EXTRACT, FLATTEN_SHADOW, LINKS, MARK_HIDDEN, MENUS, NOISE_SELECTOR_RE, extractor_scripts, pick, text_weight, with_menus
 
 PORT = int(os.environ.get("AGENT_BROWSER_PORT", "9333"))
@@ -123,10 +124,12 @@ async def render(url, o, notes):
             await tab.send("Page.navigate", {"url": url})
             await tab.settle(o["wait"])
             for _ in range(o["scroll"]):
+                await pacing.pause(url)
                 await tab.eval("() => window.scrollTo(0, document.body.scrollHeight)")
                 await tab.settle(o["wait"])
             clicks = 0
             while clicks < o["expand"]:
+                await pacing.pause(url)
                 before = await tab.eval("() => [location.href, document.body.innerText.length]")
                 if not await tab.eval(CLICK_MATCHING, o["expand_pattern"]):
                     break
@@ -134,6 +137,7 @@ async def render(url, o, notes):
                 await tab.settle(o["wait"])
                 href, size = await tab.eval("() => [location.href, document.body.innerText.length]")
                 if href.split("#")[0] != before[0].split("#")[0]:
+                    await pacing.pause(url)
                     await tab.eval("() => history.back()")
                     await tab.settle(o["wait"])
                     notes.append("expand: a matching link navigated away, went back and stopped")

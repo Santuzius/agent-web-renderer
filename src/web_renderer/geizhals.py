@@ -10,20 +10,21 @@ URL scheme (observed 2026-11-13): ?m=N area, ?o=N group, ?cat=ID category; xf=ID
 """
 
 import asyncio
+import contextlib
 import json
+import os
 import re
 import time
 import urllib.parse
-from concurrent.futures import ThreadPoolExecutor
 
-from . import agent_vivaldi, ats
+from . import agent_vivaldi, ats, pacing
+from .extraction import CACHE
 from .page_actions import settle
 
 BASE = "https://geizhals.de/"
 AREAS = {1: "Hardware", 2: "Software", 3: "Games", 4: "Video, Foto & TV", 5: "Telefon", 6: "Audio & HiFi", 7: "Filme", 8: "Haushalt", 9: "Sport & Freizeit", 10: "Drogerie", 11: "Auto & Motorrad", 12: "Spielzeug & Modellbau", 13: "Baumarkt & Garten", 14: "Büro & Schule"}
-CACHE_SECONDS = 900  # the endpoint itself says max-age=900
+CACHE_SECONDS = 24 * 3600  # categories hardly change, and searching all areas takes one request each
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0 Safari/537.36"
-_trees = {}
 
 
 class GeizhalsError(Exception):
@@ -33,15 +34,21 @@ class GeizhalsError(Exception):
 # ---------------------------------------------------------------- categories
 
 def area_tree(m):
-    """The category tree of area m from the JSON endpoint, cached for CACHE_SECONDS."""
-    hit = _trees.get(m)
-    if hit and time.time() - hit[0] < CACHE_SECONDS:
-        return hit[1]
-    status, _, text = ats.http(BASE + "api/gh0/categories", data={"params": {"m": str(m), "lang": "de"}}, headers={"Origin": BASE.rstrip("/")})
+    """The category tree of area m from the JSON endpoint, kept on disk for CACHE_SECONDS, for all agents."""
+    saved = CACHE / f"geizhals_area_{int(m)}.json"
+    with contextlib.suppress(OSError, ValueError):
+        if time.time() - saved.stat().st_mtime < CACHE_SECONDS:
+            return json.loads(saved.read_text(encoding="utf-8"))
+    with pacing.blocking_turn(BASE):
+        status, _, text = ats.http(BASE + "api/gh0/categories", data={"params": {"m": str(m), "lang": "de"}}, headers={"Origin": BASE.rstrip("/")})
+    pacing.check_ban(BASE, status)
     if status != 200:
         raise GeizhalsError(f"category endpoint answered HTTP {status} for area m={m}")
     tree = json.loads(text)["categories"][0]
-    _trees[m] = (time.time(), tree)
+    # Written aside and moved, so that another agent never reads half a file.
+    part = saved.with_suffix(f".{os.getpid()}")
+    part.write_text(json.dumps(tree), encoding="utf-8")
+    part.replace(saved)
     return tree
 
 
@@ -83,12 +90,13 @@ def categories(query=None, area=None, depth=2):
     areas = [area] if area else list(AREAS)
     trees = {}
     errors = []
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        for m, result in zip(areas, pool.map(lambda m: _safe(area_tree, m), areas)):
-            if isinstance(result, Exception):
-                errors.append(f"m={m}: {result}")
-            else:
-                trees[m] = result
+    for m in areas:
+        try:
+            trees[m] = area_tree(m)
+        except pacing.Banned:
+            raise
+        except Exception as e:  # noqa: BLE001 - one missing area does not spoil the others
+            errors.append(f"m={m}: {e}")
     out = []
     if not query:
         tree = trees.get(area)
@@ -121,13 +129,6 @@ def categories(query=None, area=None, depth=2):
         out.append(f"{len(hits) - 15} more match(es); narrow the query.")
     out += [f"Note: area {e}" for e in errors]
     return "\n".join(out).rstrip()
-
-
-def _safe(fn, *args):
-    try:
-        return fn(*args)
-    except Exception as e:
-        return e
 
 
 # ---------------------------------------------------------------- URLs and xf tokens
@@ -209,11 +210,13 @@ async def evaluate(chromium, url, js, arg, wait=8000, browser="auto"):
                 await (r.abort() if r.request.resource_type in ("image", "media", "font") else r.continue_())
             await ctx.route("**/*", skip_media)
             page = await ctx.new_page()
-            await page.goto(url, wait_until="domcontentloaded", timeout=45000)
+            response = await page.goto(url, wait_until="domcontentloaded", timeout=45000)
+            pacing.check_ban(url, response.status if response else 0)
             await settle(page, wait)
             if not agent_vivaldi.BOT_TITLE_RE.search(await page.title()):
                 return await page.evaluate(js, arg), page.url, notes
             notes.append("headless Chromium got Cloudflare's check; read in the agent Vivaldi instead")
+            await pacing.pause(url)
         finally:
             await ctx.close()
     async with agent_vivaldi.websockets.connect(await asyncio.to_thread(agent_vivaldi.ws_url), max_size=None, open_timeout=15) as ws:
@@ -231,6 +234,8 @@ async def evaluate(chromium, url, js, arg, wait=8000, browser="auto"):
                 if not agent_vivaldi.BOT_TITLE_RE.search(title or "") and title:
                     break
             await tab.settle(wait)
+            if re.match(r"429\b", await tab.eval("() => document.title") or ""):
+                pacing.check_ban(url, 429)
             value = await tab.eval(js, arg, timeout=90)
             final = await tab.eval("() => location.href")
             return value, final, notes
@@ -252,6 +257,7 @@ LIST_JS = r"""async (opts) => {
     const btn = [...document.querySelectorAll('button, a')].find(b => /^alle filter ausklappen$/i.test(clean(b.innerText)));
     if (btn) {
       const before = document.querySelectorAll('.filter-element').length;
+      await sleep(1000);
       btn.click();
       for (let i = 0; i < 40 && document.querySelectorAll('.filter-element').length <= before; i++) await sleep(250);
       await sleep(500);

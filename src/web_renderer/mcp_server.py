@@ -12,7 +12,7 @@ import re
 import sys
 import urllib.parse
 
-from . import ats, geizhals
+from . import ats, geizhals, pacing
 from .extraction import LINKS
 from .headless import UA
 from .markdown import LinkKeys, format_markdown
@@ -25,7 +25,7 @@ BROWSER = Renderer(concurrency=int(os.environ.get("RENDERER_CONCURRENCY", "4")),
 
 RENDER_PROPS = {
     "menus": {"type": "string", "enum": ["inline", "off", "only"], "description": "inline (default): the top bar first as a table under '## Kopfleiste', other menus as tables where they stand; off: no menus, e.g. when reading many search result pages; only: just the menu tables, to navigate."},
-    "mode": {"type": "string", "enum": ["auto", "defuddle", "readability", "full", "html"], "description": "Extractor. auto (default) picks the best of Defuddle/Readability/full; full = whole page minus nav and banners, best for lists; readability = single article or job ad."},
+    "mode": {"type": "string", "enum": ["auto", "defuddle", "readability", "full", "html"], "description": "Extractor. auto (default) takes the site's own Markdown version if it is complete, else the best of Defuddle/Readability/full; full = whole page minus nav and banners, best for lists; readability = single article or job ad."},
     "grep": {"type": "string", "description": "Return only lines matching this regex (case-insensitive), each with the heading above it. E.g. 'm/w/d|w/m/d' on a job list."},
     "exclude": {"type": "string", "description": "Drop lines matching this regex, e.g. 'Ausbildung|Praktikum|Werkstudent'."},
     "context": {"type": "integer", "description": "Lines of context around grep hits (default 0)."},
@@ -43,7 +43,7 @@ RENDER_PROPS = {
 TOOLS = [
     {
         "name": "render_page",
-        "description": "Render one page in headless Chromium and return it as Markdown. Use for JavaScript pages, job portals and lists (web_url_read sees no JavaScript; fetch_url drops list items). Clicks load-more buttons automatically ('Mehr laden', 'Load more', …; expand_pattern for others), reads iframes and web components, opens PDFs. Can also follow pagination (pages), fill and submit a search form (fill/select/submit), and open rows that have no links (click_rows). Returns Note: lines saying what it did; read them.",
+        "description": "Render one page in headless Chromium and return it as Markdown. Use for JavaScript pages, job portals and lists (web_url_read sees no JavaScript; fetch_url drops list items). Clicks load-more buttons automatically ('Mehr laden', 'Load more', …; expand_pattern for others), reads iframes and web components, opens PDFs. Can also follow pagination (pages), fill and submit a search form (fill/select/submit), and open rows that have no links (click_rows). Geizhals pages wait in a queue shared by all agents, a few seconds each. Returns Note: lines saying what it did; read them.",
         "inputSchema": {"type": "object", "required": ["url"], "properties": {
             "url": {"type": "string", "description": "Address, or a link key such as L7 from an earlier result."},
             **RENDER_PROPS,
@@ -296,7 +296,7 @@ async def call_tool(name, a):
     if name in ("geizhals_list", "geizhals_product"):
         a = {**a, **{k: LINK_KEYS.url(a[k]) for k in ("url", "product") if a.get(k)}}
         chromium = await BROWSER.get()
-        async with BROWSER.sem:
+        async with pacing.turn(geizhals.BASE), BROWSER.sem:
             return await (geizhals.geizhals_list if name == "geizhals_list" else geizhals.geizhals_product)(chromium, a)
     raise RuntimeError(f"unknown tool {name}")
 

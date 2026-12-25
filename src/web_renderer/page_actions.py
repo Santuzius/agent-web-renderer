@@ -2,6 +2,7 @@
 
 import re
 
+from . import pacing
 from .extraction import MARK_HIDDEN
 
 CONSENT_RE = r"^\s*(alle )?(akzeptieren|annehmen|zustimmen|alle zulassen|alle cookies (akzeptieren|zulassen)|einverstanden|accept( all)?( cookies)?|allow all|agree|ok|verstanden)\s*$"
@@ -67,6 +68,7 @@ async def find_next(frame, pattern, n):
 
 async def follow(page, el, wait_ms):
     """Open a link by navigating to its href when it has a real one (robust against overlays and click handlers that ignore synthetic clicks), otherwise click it and wait until the page text changes. AJAX pagination (Vermögen und Bau BW) fires its request after the click returns, so "network idle" alone came too early and the old page was read twice."""
+    await pacing.pause(page.url)
     href = await el.get_attribute("href") if await el.evaluate("e => e.tagName") == "A" else None
     if href and not href.startswith(("#", "javascript:")):
         await page.goto(await el.evaluate("e => e.href"), wait_until="domcontentloaded")
@@ -90,6 +92,7 @@ async def click_matching(page, frame, pattern, limit, notes, label, wait_ms):
         if not target:
             break
         before = await text_len(frame)
+        await pacing.pause(page.url)
         try:
             await dom_click(target)
         except Exception as e:
@@ -99,6 +102,7 @@ async def click_matching(page, frame, pattern, limit, notes, label, wait_ms):
         await settle(page, wait_ms)
         if frame.is_detached() or frame.url.split("#")[0] != start_url.split("#")[0]:
             if frame is page.main_frame:
+                await pacing.pause(page.url)
                 await page.go_back()
                 await settle(page, wait_ms)
                 notes.append(f"{label}: a matching link navigated away, went back and stopped")
@@ -118,6 +122,7 @@ async def accept_consent(page, wait_ms, notes):
         el = await find_clickable(frame, CONSENT_RE)
         if el:
             try:
+                await pacing.pause(page.url)
                 await dom_click(el)
                 await settle(page, wait_ms)
                 notes.append("consent: clicked")
@@ -147,6 +152,7 @@ async def fill_form(page, o, notes):
         except Exception as e:
             notes.append(f"fill {sel}: {str(e).splitlines()[0]}")
     if o["submit"] and last:
+        await pacing.pause(page.url)
         if isinstance(o["submit"], str):
             el = page.locator(o["submit"]).first
             await dom_click(el)
@@ -158,6 +164,7 @@ async def fill_form(page, o, notes):
 
 async def scroll(page, times, wait_ms, notes):
     for _ in range(times):
+        await pacing.pause(page.url)
         await page.mouse.wheel(0, 20000)
         await page.wait_for_timeout(500)
         await settle(page, wait_ms)
@@ -216,6 +223,7 @@ async def click_rows(page, selector, max_rows, wait_ms, notes):
         except Exception:
             continue
         target = None
+        await pacing.pause(page.url)
         try:
             async with page.context.expect_page(timeout=4000) as popup:
                 await dom_click(el)
@@ -227,6 +235,7 @@ async def click_rows(page, selector, max_rows, wait_ms, notes):
             await settle(page, wait_ms)
             if page.url != start:
                 target = page.url
+                await pacing.pause(page.url)
                 await page.goto(start, wait_until="domcontentloaded")
                 await settle(page, wait_ms)
                 loc = page.locator(selector)

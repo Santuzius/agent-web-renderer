@@ -308,8 +308,9 @@ def pick(res, mode, notes):
     return chosen, res[chosen]["content"].strip()
 
 
-async def extract_frame(frame, o, notes, header=True):
-    """Extract one frame as a document of its own: its own CSS decides what is hidden, its own shadow roots are flattened, and the extractor is chosen for it alone. Menus become tables (with_menus); header puts the top bar in front (off for further pages and iframes, where it would only repeat). Falls back to the frame's plain innerText if the extractors cannot even be injected."""
+async def extract_frame(frame, o, notes, header=True, markdown=None):
+    """Extract one frame as a document of its own: its own CSS decides what is hidden, its own shadow roots are flattened, and the extractor is chosen for it alone. Menus become tables (with_menus); header puts the top bar in front (off for further pages and iframes, where it would only repeat). markdown, the site's own version of the page, is taken instead if hardly anything is missing from it. Falls back to the frame's plain innerText if the extractors cannot even be injected."""
+    from .own_markdown import missing_lines
     try:
         if not o["no_details"]:
             await frame.evaluate("() => document.querySelectorAll('details:not([open])').forEach(d => d.open = true)")
@@ -321,8 +322,17 @@ async def extract_frame(frame, o, notes, header=True):
         await load_libs(frame)
         menus = await frame.evaluate(MENUS)
         res = await frame.evaluate(EXTRACT, [o["mode"], o["keep_nav"], NOISE_SELECTOR_RE])
-        chosen, body = pick(res, o["mode"], notes)
-        body = with_menus(body, menus, chosen, o, notes, header)
+        picked = []
+        chosen, body = pick(res, o["mode"], picked)
+        missing = missing_lines(markdown, body) if markdown else None
+        if missing is not None:
+            notes.append("the site's own Markdown version of this page, without its menus; mode full reads the page as shown")
+            if missing:
+                notes.append(f"{len(missing)} line(s) of the page are not in it: " + " | ".join(line[:80] for line in missing[:8]) + (" | …" if len(missing) > 8 else ""))
+            chosen, body = "markdown", markdown
+        else:
+            notes += picked
+            body = with_menus(body, menus, chosen, o, notes, header)
     except Exception as e:
         notes.append(f"extractors failed ({str(e).splitlines()[0]}); returning the page's plain text")
         chosen, body = "innertext", (await frame.evaluate("() => document.body ? document.body.innerText : ''")).strip()

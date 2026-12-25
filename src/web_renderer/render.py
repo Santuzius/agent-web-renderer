@@ -3,7 +3,7 @@
 import asyncio
 import re
 
-from . import agent_vivaldi
+from . import agent_vivaldi, pacing
 from .headless import render_headless
 from .markdown import clean_markdown, filter_lines, parts
 from .options import normalise
@@ -25,6 +25,7 @@ async def render(chromium, url, link_keys=None, **opts):
                 notes[:] = base_notes + [f"headless Chromium got a bot check ({title!r}); read the page in the agent Vivaldi instead"]
                 links.clear()
                 try:
+                    await pacing.pause(url)
                     title, final_url, body, modes, links[:] = await agent_vivaldi.render(url, o, notes)
                 except Exception as e:
                     notes.append(f"agent browser failed ({str(e).splitlines()[0]}); returning the bot-check page. Try the browser MCP if there is one, else tell the user that this page needs a look in their own browser")
@@ -81,7 +82,8 @@ class Renderer:
             return self.browser
 
     async def render(self, url, **opts):
-        async with self.sem:
+        # First the queue, then the place among the renders: pages of other sites do not wait behind it.
+        async with pacing.turn(url), self.sem:
             return await render(await self.get(), url, self.link_keys, **opts)
 
     async def close(self):
