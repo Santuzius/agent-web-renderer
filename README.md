@@ -43,6 +43,7 @@ Vivaldi can be the agent browser, but is not used here: it leaves out parts of l
 - **Extensions:** [Browser MCP](https://chromewebstore.google.com/detail/bjfgambnhccakkhmkepdoekmckoijdlc) lets agents click and type, [Consent-O-Matic](https://chromewebstore.google.com/detail/mdjildafknihdffpkfmmpnpoiajfjnjd) answers cookie banners, and [Fingerprint Spoofer](https://chromewebstore.google.com/detail/facgnnelgcipeopfbjcajpaibhhdjgcp) makes it harder to recognise the browser. Vivaldi, Brave and Chromium on Linux, and all browsers on macOS, install them by themselves. In the others, their store pages open at the first start: click "Add" on each you want.
 - **Sign-ins:** Sign in to a site in this browser if agents should read it with your account. Sign-ins, extension settings and the pairing stay in the profile, separate from your own browser. The DevTools port only listens on 127.0.0.1, but any local program can drive the agent browser and use its sign-ins.
 - **Window:** It starts minimised and stays so while agents work; `browser show` or the entry in the application menu brings it to the front. On KDE Plasma a KWin script does this, which is loaded for the session and not installed; elsewhere DevTools does, and the window is visible for a moment at the start. Tested on KDE Plasma only. The window has the class `agent-web-renderer`, so a window manager can tell it from your own browser.
+- **End:** It closes by itself after 5 minutes without an open page, so that it takes no memory while nobody needs it, and starts again when it is needed. A page you leave open keeps it running, and so does a download in the default folder. Sign-ins survive, also those without "stay signed in". Tabs that agents open through Browser MCP stay open unless the agent closes them, or [Riggy](https://github.com/Santuzius/riggy) does.
 - **Without a Chromium-based browser,** pages behind a bot check (Cloudflare) come back as the check page with a note saying so: the agent then tells you to open the page in your own browser.
 
 | Folder | Linux | Windows | macOS |
@@ -80,6 +81,7 @@ claude mcp add --scope user web-renderer -- agent-web-renderer mcp
 | `web_renderer/__main__.py` | entry point: `mcp` starts the MCP server, `browser` the agent browser, anything else is the command line |
 | `web_renderer/browser.py`, `folders.py` | finding, choosing and starting the agent browser; where settings, profiles and caches are kept |
 | `web_renderer/window.py` | its window: starts minimised, comes to the front for `browser show` |
+| `web_renderer/ending.py` | its end, by itself when nobody needs it |
 | `web_renderer/cli.py`, `mcp_server.py` | the two front ends: command-line options; MCP protocol and tool schemas |
 | `web_renderer/render.py` | one URL end to end: headless first, agent browser after a bot check, then cleaning and parts |
 | `web_renderer/headless.py` | loading a page in headless Chromium, PDFs, pagination, iframes |

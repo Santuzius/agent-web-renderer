@@ -10,6 +10,7 @@ Modules, in the order a render passes through them:
 - headless: loading a page in headless Chromium (Playwright), PDFs, pagination, iframes
 - installed: an installed browser for that instead of Playwright's Chromium
 - browser, folders: starting the agent browser (`agent-web-renderer browser`); where settings, profiles and caches are kept
+- window, ending: its window, minimised or in front; its end when nobody needs it
 - agent_tab: the same in the agent browser over DevTools, for pages behind a bot check
 - page_actions: clicking, forms, consent, scrolling, iframe discovery
 - extraction: Defuddle, Readability and whole-page extraction and the choice between them

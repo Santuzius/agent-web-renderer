@@ -2,7 +2,7 @@
 
 The profile lives in a folder of its own because Chromium-based browsers refuse a DevTools port on their default folder. The port only listens on 127.0.0.1, but any local program can drive this browser and use its sign-ins.
 
-Uses the standard library only, so that it starts at once and without Playwright.
+It ends by itself when nobody needs it, see ending.py. Uses the standard library only, so that it starts at once and without Playwright.
 """
 
 import argparse
@@ -17,6 +17,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import ending
 from .folders import CACHE, CONFIG, NAME
 from .pacing import try_lock
 from .window import minimised, show
@@ -174,8 +175,8 @@ def prepare_profile(browser):
 
 
 @contextlib.contextmanager
-def _start_lock():
-    """Held while the browser starts, so that two agents never start it twice."""
+def start_lock():
+    """Held while the browser starts or ends, so that two agents never start it twice and nobody uses it while it closes."""
     CACHE.mkdir(parents=True, exist_ok=True)
     fd = os.open(CACHE / "browser.lock", os.O_RDWR | os.O_CREAT, 0o600)
     try:
@@ -188,9 +189,10 @@ def _start_lock():
 
 def start(in_front=False):
     """DevTools WebSocket URL of the agent browser, which is started first if it is not running: minimised, unless in_front is set or the user has to add extensions."""
-    if url := running_url():
+    ending.note_use()
+    if ending.state() != ending.ENDING and (url := running_url()):
         return url
-    with _start_lock():
+    with start_lock():
         if url := running_url():
             return url
         browser = chosen_browser()
@@ -202,6 +204,8 @@ def start(in_front=False):
             "--remote-debugging-address=127.0.0.1",
             "--no-first-run",
             "--no-default-browser-check",
+            # Keeps the sign-ins without "stay signed in": Chromium drops their cookies at its end unless the next start brings back the last session. Vivaldi does so by default.
+            "--restore-last-session",
             # Wayland app id (X11: WM_CLASS), by which a window manager can tell this window from the user's own browser.
             f"--class={NAME}",
             *pages,
@@ -217,6 +221,8 @@ def start(in_front=False):
                 if url := running_url():
                     if settle:
                         settle(port(), url)
+                    ending.set_state(ending.HIDDEN if settle else ending.SHOWN)
+                    ending.start_watching(port(), profile(browser), detached)
                     return url
                 time.sleep(0.1)
         raise NoBrowser(f"{browser.name} did not open its DevTools port {port()} within {START_SECONDS} s")
@@ -349,7 +355,9 @@ def main(arguments):
         elif args.action == "menu":
             menu_entry().unlink(missing_ok=True)
         elif args.action == "show":
-            show(port(), start(in_front=True), args.url)
+            url = start(in_front=True)
+            ending.set_state(ending.SHOWN)
+            show(port(), url, args.url)
         elif args.action == "exec":
             if not args.command:
                 run.error("give a command to run")

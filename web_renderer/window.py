@@ -89,7 +89,7 @@ async def _set_state(devtools_url, tab, state):
 
 def _set_state_if_possible(devtools_url, tab, state):
     # A window that stays where it is does no harm.
-    with contextlib.suppress(ImportError, OSError, ValueError, RuntimeError, TimeoutError):
+    with contextlib.suppress(ImportError, OSError, ValueError, RuntimeError, asyncio.TimeoutError):
         asyncio.run(_set_state(devtools_url, tab, state))
 
 
