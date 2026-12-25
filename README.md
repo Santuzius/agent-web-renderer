@@ -1,53 +1,26 @@
 # agent-web-renderer
 
-Nix flake with browser tools for AI agents on Linux:
+Browser tools for AI agents:
 
 - **`web-renderer`:** reads the web pages plain fetchers cannot: JavaScript lists, load-more buttons, pagination, search forms, rows without links, iframes, web components, PDFs. It also finds an employer's careers page and reads its job list straight from the applicant tracking system (ATS) behind it. `web-renderer mcp` is a stdio MCP server for agents, `web-renderer URL [options]` the same on the command line.
-- **`agent-browser`:** starts the agent Vivaldi, a visible Vivaldi with its own profile in `~/.config/agent-browser` and a DevTools port on 127.0.0.1:9333. Agents drive it through the Browser MCP extension (`@browsermcp/mcp`), and `web-renderer` reads a page there when its headless Chromium hits a bot check. The window has the class `agent-browser`; with plasma-manager the module adds a KWin rule that starts it minimized (`startMinimized`, on by default, overridable by a plasma-manager dump).
+- **`agent-browser`:** starts the agent Vivaldi, a visible Vivaldi with its own profile in `~/.config/agent-browser` and a DevTools port on 127.0.0.1:9333. Agents drive it through the Browser MCP extension (`@browsermcp/mcp`), and `web-renderer` reads a page there when its headless Chromium hits a bot check. The window has the class `agent-browser`, so a window manager can tell it from the normal Vivaldi, e.g. to start it minimized. Linux only.
 
-## Run
+## Install
 
-```bash
-nix run github:Santuzius/agent-web-renderer -- https://example.com
-nix run github:Santuzius/agent-web-renderer#agent-browser
-```
-
-## Without Nix (Windows, macOS, other Linux)
-
-`web-renderer` also runs as a plain Python package. With [uv](https://docs.astral.sh/uv/getting-started/installation/) and git installed:
+`web-renderer` runs on Linux, Windows and macOS. With [uv](https://docs.astral.sh/uv/getting-started/installation/) and git installed:
 
 ```sh
 uv tool install git+https://github.com/Santuzius/agent-web-renderer
-claude mcp add --scope user web-renderer -- web-renderer mcp
+web-renderer https://example.com
 ```
 
-The first start downloads Playwright's Chromium (about 200 MB, to Playwright's default cache) in the background; progress goes to stderr, and the first page waits until it is done. `agent-browser` and the Home Manager module are Linux only, so pages behind a bot check (Cloudflare) come back as the check page with a note saying so: the agent then tells you to open the page in your own browser.
+The first start downloads Playwright's Chromium (about 200 MB, to Playwright's default cache) in the background; progress goes to stderr, and the first page waits until it is done.
 
-## Home Manager module
+`agent-browser` is the script `agent-browser.sh`: link it into a folder of your `PATH` under the name `agent-browser`. It starts the installed `vivaldi`. Install [Browser MCP](https://chromewebstore.google.com/detail/bjfgambnhccakkhmkepdoekmckoijdlc) in its window once, so that agents can drive it. Without `agent-browser`, pages behind a bot check (Cloudflare) come back as the check page with a note saying so: the agent then tells you to open the page in your own browser.
 
-```nix
-{
-  inputs.agent-web-renderer.url = "github:Santuzius/agent-web-renderer";
+Logins, extension settings and the Browser MCP pairing are kept in `~/.config/agent-browser`. The DevTools port only listens on 127.0.0.1, but any local program can drive the agent Vivaldi and use its logins.
 
-  # in the Home Manager modules:
-  #   agent-web-renderer.homeManagerModules.default
-
-  programs.agent-browser = {
-    enable = true;
-    extensions = [
-      "bjfgambnhccakkhmkepdoekmckoijdlc" # Browser MCP (the default)
-      "mdjildafknihdffpkfmmpnpoiajfjnjd" # Consent-O-Matic
-    ];
-  };
-}
-```
-
-- `vivaldi`: the Vivaldi to start. The default `null` starts the `vivaldi` in `PATH`, so the one the system already has is used and none is installed in addition.
-- `port`: DevTools port, default 9333.
-- `extensions`: Chrome Web Store IDs, installed into the agent profile on its next start.
-- `desktopEntry`: a desktop entry "Vivaldi (Agent)" with a blue robot head as icon, default on.
-
-Logins, extension settings and the Browser MCP pairing are profile data in `~/.config/agent-browser` and stay outside Nix. The DevTools port only listens on 127.0.0.1, but any local program can drive the agent Vivaldi and use its logins.
+The last version with a Nix flake and a Home Manager module is [`v0.1.0`](https://github.com/Santuzius/agent-web-renderer/tree/v0.1.0).
 
 ## MCP clients
 
@@ -73,10 +46,8 @@ claude mcp add --scope user web-renderer -- web-renderer mcp
 
 | Path | Content |
 |---|---|
-| `flake.nix`, `module.nix` | packages and Home Manager module |
-| `pyproject.toml` | Python package for installs without Nix |
-| `agent-browser.nix`, `agent-browser.sh` | `agent-browser` |
-| `web-renderer.nix` | `web-renderer`: the package below with nixpkgs' Python, Playwright, its Chromium and pypdf |
+| `pyproject.toml` | Python package |
+| `agent-browser.sh` | `agent-browser` |
 | `src/web_renderer/__main__.py` | entry point: `mcp` starts the MCP server, anything else the command line |
 | `src/web_renderer/cli.py`, `mcp_server.py` | the two front ends: command-line options; MCP protocol and tool schemas |
 | `src/web_renderer/render.py` | one URL end to end: headless first, agent Vivaldi after a bot check, then cleaning and parts |
@@ -87,12 +58,12 @@ claude mcp add --scope user web-renderer -- web-renderer mcp
 | `src/web_renderer/page_actions.py` | clicking, forms, consent banners, scrolling |
 | `src/web_renderer/extraction.py` | Defuddle, Readability, whole page, and the choice between them |
 | `src/web_renderer/markdown.py` | link tidying, grep, parts, output format |
-| `src/web_renderer/options.py`, `environment.py` | option defaults; nixpkgs' Python when run from the checkout |
+| `src/web_renderer/options.py`, `environment.py` | option defaults; Playwright's Chromium, and nixpkgs' Python when run from the checkout |
 | `src/web_renderer/ats.py` | ATS adapters |
 | `src/web_renderer/geizhals.py` | Geizhals category tree, product lists and product pages as structured data |
 | `icon/` | icon of the agent Vivaldi |
 
-To try a change without a rebuild, run the package from `src/` (`python3 -m web_renderer URL`); it then builds the same Python environment itself on first run.
+To try a change without installing it, run the package from `src/` (`python3 -m web_renderer URL`). Where Nix is installed, it builds its Python environment itself on the first run.
 
 It complements plain fetchers: a static reader sees no JavaScript, and Readability-based fetchers such as fetcher-mcp drop list items and never click anything.
 
