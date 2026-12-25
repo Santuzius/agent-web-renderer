@@ -1,4 +1,4 @@
-# agent-browser-nix
+# agent-web-renderer
 
 Nix flake with browser tools for AI agents on Linux:
 
@@ -8,8 +8,8 @@ Nix flake with browser tools for AI agents on Linux:
 ## Run
 
 ```bash
-nix run github:Santuzius/agent-browser-nix -- https://example.com
-nix run github:Santuzius/agent-browser-nix#agent-browser
+nix run github:Santuzius/agent-web-renderer -- https://example.com
+nix run github:Santuzius/agent-web-renderer#agent-browser
 ```
 
 ## Without Nix (Windows, macOS, other Linux)
@@ -17,7 +17,7 @@ nix run github:Santuzius/agent-browser-nix#agent-browser
 `web-renderer` also runs as a plain Python package. With [uv](https://docs.astral.sh/uv/getting-started/installation/) and git installed:
 
 ```sh
-uv tool install git+https://github.com/Santuzius/agent-browser-nix
+uv tool install git+https://github.com/Santuzius/agent-web-renderer
 claude mcp add --scope user web-renderer -- web-renderer mcp
 ```
 
@@ -27,10 +27,10 @@ The first start downloads Playwright's Chromium (about 200 MB, to Playwright's d
 
 ```nix
 {
-  inputs.agent-browser-nix.url = "github:Santuzius/agent-browser-nix";
+  inputs.agent-web-renderer.url = "github:Santuzius/agent-web-renderer";
 
   # in the Home Manager modules:
-  #   agent-browser-nix.homeManagerModules.default
+  #   agent-web-renderer.homeManagerModules.default
 
   programs.agent-browser = {
     enable = true;

@@ -1,4 +1,4 @@
-# Python package of web-renderer for installs without Nix (Windows, macOS, other Linux): `uv tool install git+https://github.com/Santuzius/agent-browser-nix` gives the `web-renderer` command. Nix builds it from web-renderer.nix instead.
+# Python package of web-renderer for installs without Nix (Windows, macOS, other Linux): `uv tool install git+https://github.com/Santuzius/agent-web-renderer` gives the `web-renderer` command. Nix builds it from web-renderer.nix instead.
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
