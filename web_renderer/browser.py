@@ -20,9 +20,11 @@ from pathlib import Path
 from . import ending
 from .folders import CACHE, CONFIG, NAME
 from .pacing import try_lock
-from .window import minimised, show
+from .window import can_hide, hide, minimised, show
 
 DEFAULT_PORT = 9333
+# The choice of a user who wants no agent browser.
+NO_BROWSER = "none"
 START_SECONDS = 20
 SETTINGS = CONFIG / "settings.json"
 STORE = "https://chromewebstore.google.com/detail/"
@@ -113,9 +115,16 @@ def reads_with_installed():
     return (os.environ.get("AGENT_WEB_RENDERER_READING") or settings().get("reading")) == "installed"
 
 
+def is_hidden():
+    """Whether the user wants the agent browser out of the taskbar."""
+    return bool(settings().get("hidden_from_taskbar"))
+
+
 def chosen_browser():
     """The browser from the settings, else the first installed one."""
     key = settings().get("browser")
+    if key == NO_BROWSER:
+        raise NoBrowser(f"the user has chosen to have no agent browser; only they should change that (`{NAME} browser use KEY`)")
     installed = installed_browsers()
     if key:
         browser = next((browser for browser in BROWSERS if browser.key == key), None)
@@ -214,7 +223,7 @@ def start(in_front=False):
         # Without GTK_PATH, GTK 3 finds no modules from the profiles: Vivaldi 8.3 unloads GTK modules after start, and KDE's colorreload-gtk-module leaves a file monitor behind whose callback then points into unmapped code. The next colour change in Plasma crashed Vivaldi.
         env.pop("GTK_PATH", None)
         detached = {"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32" else {"start_new_session": True}
-        with contextlib.nullcontext() if in_front or pages else minimised() as settle:
+        with contextlib.nullcontext() if in_front or pages else minimised(is_hidden()) as settle:
             subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **detached)
             deadline = time.monotonic() + START_SECONDS
             while time.monotonic() < deadline:
@@ -277,8 +286,8 @@ Categories=Network;WebBrowser;
 
 
 def choose(key):
-    """Make the installed browser called key the agent browser."""
-    if key not in [browser.key for browser in installed_browsers()]:
+    """Make the installed browser called key the agent browser, or have none."""
+    if key != NO_BROWSER and key not in [browser.key for browser in installed_browsers()]:
         raise NoBrowser(f"{key} is not installed; `{NAME} browser list` shows the installed browsers")
     save_setting("browser", key)
 
@@ -295,12 +304,35 @@ def extension_list():
     return "\n".join(f"{'*' if extension in wanted else ' '} {extension.key:<20} {extension.purpose}" for extension in EXTENSIONS)
 
 
+def set_hidden(on):
+    """Keep the window of the agent browser out of the taskbar, or in it, at once."""
+    if on and not can_hide():
+        raise NoBrowser("hiding from the taskbar works on KDE Plasma only")
+    save_setting("hidden_from_taskbar", on)
+    if can_hide():
+        hide(on)
+
+
+def overview():
+    """The settings and what can be chosen, for programs such as Riggy. `browser` is null while the first of `browsers` is taken without a choice, `hidden_from_taskbar` where that is not possible."""
+    wanted = wanted_extensions()
+    return {
+        "browsers": [{"key": browser.key, "name": browser.name} for browser in installed_browsers()],
+        "browser": settings().get("browser"),
+        "extensions": [
+            {"key": extension.key, "name": extension.name, "purpose": extension.purpose, "on": extension in wanted}
+            for extension in EXTENSIONS
+        ],
+        "hidden_from_taskbar": is_hidden() if can_hide() else None,
+    }
+
+
 def browser_list():
     """The installed browsers as text, the one in use marked with an asterisk."""
     installed = installed_browsers()
     if not installed:
         return "no Chromium-based browser found"
-    current = chosen_browser()
+    current = None if settings().get("browser") == NO_BROWSER else chosen_browser()
     return "\n".join(f"{'*' if browser == current else ' '} {browser.key:<9} {browser.name}: {program(browser)}" for browser in installed)
 
 
@@ -321,13 +353,16 @@ def main(arguments):
     front = actions.add_parser("show", help="bring the agent browser to the front, started if needed, with URL in a new tab if given")
     front.add_argument("url", nargs="?", metavar="URL")
     actions.add_parser("list", help="show the installed browsers; * marks the one in use")
-    use = actions.add_parser("use", help="choose the browser; without a choice the first of the list is taken")
-    use.add_argument("name", choices=[browser.key for browser in BROWSERS])
+    use = actions.add_parser("use", help="choose the browser, or `none`; without a choice the first of the list is taken")
+    use.add_argument("name", choices=[*(browser.key for browser in BROWSERS), NO_BROWSER])
     run = actions.add_parser("exec", help="start the agent browser if needed, then run COMMAND, e.g. the Browser MCP server")
     run.add_argument("command", nargs=argparse.REMAINDER, metavar="COMMAND")
     extensions = actions.add_parser("extensions", help="show the extensions of the agent profile, * marks those turned on; `extensions off NAME` turns one off from the next start")
     extensions.add_argument("change", nargs="?", choices=["on", "off"])
     extensions.add_argument("name", nargs="?", choices=[extension.key for extension in EXTENSIONS])
+    taskbar = actions.add_parser("taskbar", help="`hide` keeps the window out of the taskbar, `show` brings it back there (KDE Plasma only)")
+    taskbar.add_argument("change", choices=["hide", "show"])
+    actions.add_parser("settings", help="print the settings and what can be chosen as JSON, for other programs")
     reading = actions.add_parser("reading", help="choose what reads pages invisibly: `playwright` (its own Chromium, the default) or `installed` (Chrome, Edge, Brave or Chromium)")
     reading.add_argument("way", nargs="?", choices=["playwright", "installed"])
     menu = actions.add_parser("menu", help="add the agent browser to the application menu, or remove it (Linux, Windows)")
@@ -346,6 +381,10 @@ def main(arguments):
                     extensions.error("give the name of an extension")
                 switch_extension(args.name, args.change == "on")
             print(extension_list())
+        elif args.action == "taskbar":
+            set_hidden(args.change == "hide")
+        elif args.action == "settings":
+            print(json.dumps(overview()))
         elif args.action == "reading":
             if args.way:
                 save_setting("reading", args.way)
@@ -357,7 +396,7 @@ def main(arguments):
         elif args.action == "show":
             url = start(in_front=True)
             ending.set_state(ending.SHOWN)
-            show(port(), url, args.url)
+            show(port(), url, args.url, is_hidden())
         elif args.action == "exec":
             if not args.command:
                 run.error("give a command to run")

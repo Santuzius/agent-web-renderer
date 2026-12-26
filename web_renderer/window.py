@@ -6,6 +6,8 @@ DevTools can minimise the window everywhere, but not before it has appeared in f
 import asyncio
 import contextlib
 import json
+import os
+import shutil
 import subprocess
 import sys
 import time
@@ -19,15 +21,19 @@ KWIN_SCRIPT = """const own = window => String(window.resourceClass) === "%(name)
 const calm = window => window.demandsAttentionChanged.connect(() => {
     if (window.minimized && window.demandsAttention) window.demandsAttention = false;
 });
+const prepare = window => {
+    calm(window);
+    window.skipTaskbar = %(hidden)s;
+};
 let toMinimise = %(minimise)s;
 workspace.windowAdded.connect(window => {
     if (!own(window)) return;
-    calm(window);
+    prepare(window);
     if (toMinimise) window.minimized = true;
     toMinimise = false;
 });
 for (const window of workspace.windowList().filter(own)) {
-    calm(window);
+    prepare(window);
     if (%(show)s) {
         if (!window.onAllDesktops) window.desktops = [workspace.currentDesktop];
         window.minimized = false;
@@ -45,13 +51,13 @@ def _kwin(method, *arguments):
     subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=10)
 
 
-def _in_kwin(minimise=False, show=False):
-    """Load the script in place of the one before, which minimises the next window or shows the present ones. Returns whether KWin runs it."""
+def _in_kwin(hidden, minimise=False, show=False):
+    """Load the script in place of the one before, which minimises the next window or shows the present ones, and keeps them out of the taskbar if hidden is set. Returns whether KWin runs it."""
     if not sys.platform.startswith("linux"):
         return False
     CACHE.mkdir(parents=True, exist_ok=True)
     script = CACHE / "window.js"
-    script.write_text(KWIN_SCRIPT % {"name": NAME, "minimise": json.dumps(minimise), "show": json.dumps(show)}, encoding="utf-8")
+    script.write_text(KWIN_SCRIPT % {"name": NAME, "hidden": json.dumps(hidden), "minimise": json.dumps(minimise), "show": json.dumps(show)}, encoding="utf-8")
     try:
         _kwin("unloadScript", "s", NAME)
         _kwin("loadScript", "ss", str(script), NAME)
@@ -60,6 +66,16 @@ def _in_kwin(minimise=False, show=False):
     except (OSError, subprocess.SubprocessError):
         return False
     return True
+
+
+def can_hide():
+    """Whether the window can be kept out of the taskbar, which only the script in KWin does."""
+    return sys.platform.startswith("linux") and "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "").split(":") and shutil.which("busctl") is not None
+
+
+def hide(on):
+    """Take the window out of the taskbar, or put it back."""
+    _in_kwin(on)
 
 
 def _pages(port):
@@ -94,9 +110,9 @@ def _set_state_if_possible(devtools_url, tab, state):
 
 
 @contextlib.contextmanager
-def minimised():
+def minimised(hidden=False):
     """Around the start of the browser: its first window appears minimised or is minimised at once. Yields a function to call with the port and the DevTools URL as soon as DevTools answers; it returns when the window is there."""
-    by_kwin = _in_kwin(minimise=True)
+    by_kwin = _in_kwin(hidden, minimise=True)
 
     def settle(port, devtools_url):
         deadline = time.monotonic() + WINDOW_SECONDS
@@ -110,8 +126,8 @@ def minimised():
     yield settle
 
 
-def show(port, devtools_url, url=None):
-    """Bring the browser to the front, with url in a new tab if given."""
+def show(port, devtools_url, url=None, hidden=False):
+    """Bring the browser to the front, with url in a new tab if given. It stays out of the taskbar if hidden is set."""
     if url and "://" not in url and not url.startswith("about:"):
         url = ("http://" if url.startswith(("localhost", "127.")) else "https://") + url
     if url or not _pages(port):
@@ -120,6 +136,6 @@ def show(port, devtools_url, url=None):
             tab = json.load(answer)["id"]
     else:
         tab = _pages(port)[0]["id"]
-    if not _in_kwin(show=True):
+    if not _in_kwin(hidden, show=True):
         _set_state_if_possible(devtools_url, tab, "normal")
         urllib.request.urlopen(f"http://127.0.0.1:{port}/json/activate/{tab}", timeout=5).close()
