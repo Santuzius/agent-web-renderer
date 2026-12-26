@@ -10,7 +10,7 @@ Browser tools for AI agents:
 With [uv](https://docs.astral.sh/uv/getting-started/installation/) and git installed, on Linux, Windows and macOS:
 
 ```sh
-uv tool install git+https://github.com/Santuzius/agent-web-renderer
+uv tool install git+https://github.com/Santuzius/agent-web-renderer@installed-browser
 agent-web-renderer https://example.com
 ```
 
