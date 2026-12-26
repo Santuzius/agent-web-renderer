@@ -56,7 +56,7 @@ class Browser:
     commands: tuple
     windows: str
     mac: str
-    # Whether the browser on Linux reads "External Extensions" in the profile folder. In Chromium's chrome_paths.cc only builds with Chromium's own branding do, so Google Chrome does not; Edge is closed source and counted as not.
+    # Whether the browser on Linux reads "External Extensions" in the profile folder. In Chromium's chrome_paths.cc only builds with Chromium's own branding do, so Google Chrome does not. Edge is closed source, but does (tested with version 159).
     linux_extensions: bool
 
 
@@ -64,7 +64,7 @@ class Browser:
 BROWSERS = [
     Browser("vivaldi", "Vivaldi", ("vivaldi", "vivaldi-stable"), r"Vivaldi\Application\vivaldi.exe", "Vivaldi.app/Contents/MacOS/Vivaldi", True),
     Browser("chrome", "Google Chrome", ("google-chrome", "google-chrome-stable"), r"Google\Chrome\Application\chrome.exe", "Google Chrome.app/Contents/MacOS/Google Chrome", False),
-    Browser("edge", "Microsoft Edge", ("microsoft-edge", "microsoft-edge-stable"), r"Microsoft\Edge\Application\msedge.exe", "Microsoft Edge.app/Contents/MacOS/Microsoft Edge", False),
+    Browser("edge", "Microsoft Edge", ("microsoft-edge", "microsoft-edge-stable"), r"Microsoft\Edge\Application\msedge.exe", "Microsoft Edge.app/Contents/MacOS/Microsoft Edge", True),
     Browser("brave", "Brave", ("brave", "brave-browser", "brave-browser-stable"), r"BraveSoftware\Brave-Browser\Application\brave.exe", "Brave Browser.app/Contents/MacOS/Brave Browser", True),
     Browser("chromium", "Chromium", ("chromium", "chromium-browser"), r"Chromium\Application\chrome.exe", "Chromium.app/Contents/MacOS/Chromium", True),
 ]
